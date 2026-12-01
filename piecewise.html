@@ -7008,11 +7008,13 @@ async function loadEvent() {
     if (!ev || Date.now() > Date.parse(ev.ends_at) + EVENT_SHOW_AFTER_MS) { state.ui.event = null; return null; }
     const me = (currentUser() || {}).username || '';
     const base = `/rest/v1/event_leaderboard?select=place,username,correct,answered&event_id=eq.${encodeURIComponent(ev.id)}`;
-    const [top, mine] = await Promise.all([
+    const [top, mine, standing] = await Promise.all([
       cloudCall(`${base}&order=place.asc,username.asc&limit=10`),
       me ? cloudCall(`${base}&username=eq.${encodeURIComponent(me)}`) : Promise.resolve([]),
+      // Your own row whether or not you qualify, so the card can say why.
+      cloudCall(`/rest/v1/event_me?select=correct,answered,accuracy,eligible,min_answered,min_accuracy&event_id=eq.${encodeURIComponent(ev.id)}`).catch(() => null),
     ]);
-    state.ui.event = { ...ev, rows: top || [], me: (mine || [])[0] || null };
+    state.ui.event = { ...ev, rows: top || [], me: (mine || [])[0] || null, standing: (standing || [])[0] || null };
     return state.ui.event;
   } catch (e) { return null; }
 }
@@ -7060,11 +7062,13 @@ function eventCardHTML() {
   if (!ev) return '';
   const me = (currentUser() || {}).username || '';
   const ended = Date.parse(ev.ends_at) < Date.now();
+  const st = ev.standing;
   const rows = ev.rows.length
     ? ev.rows.map(r => `
         <div class="flex items-center gap-3 py-2 border-t border-linesoft ${r.username === me ? 'font-semibold' : ''}">
           <span class="font-mono text-[12px] text-ink3 w-6 shrink-0 text-right">${r.place}</span>
           <span class="flex-1 min-w-0 truncate text-[12.5px] text-ink">${escapeHtml(r.username)}${r.username === me ? ' — you' : ''}</span>
+          ${r.accuracy !== undefined && r.accuracy !== null ? `<span class="font-mono text-[10px] text-ink3 shrink-0">${r.accuracy}%</span>` : ''}
           <span class="font-display text-[15px] text-ink shrink-0">${r.correct}</span>
         </div>`).join('')
     : `<p class="text-[11.5px] text-ink2 py-2 border-t border-linesoft">Nobody has scored yet. Answer a question and you're in first place.</p>`;
@@ -7084,7 +7088,14 @@ function eventCardHTML() {
       <h3 class="text-[17px] font-display font-semibold text-ink mt-2">${escapeHtml(ev.title)}${ev.prize ? ` · ${escapeHtml(ev.prize)} to #1` : ''}</h3>
       <p class="text-[11px] text-ink2 mt-1 leading-relaxed">${ended
         ? 'Final standings below.'
-        : `Every question you get right in any practice counts, until ${escapeHtml(eventEndLabel(ev))}. Ties go to whoever answered fewer questions.`}</p>
+        : `Every question you get right counts  -  practice, homework or a race  -  until ${escapeHtml(eventEndLabel(ev))}. To be ranked you need ${st ? st.min_accuracy : 70}% accuracy over at least ${st ? st.min_answered : 20} answers, so guessing fast does not win. Ties go to whoever answered fewer.`}</p>
+      ${st && !st.eligible && st.answered > 0 ? `
+        <div class="mt-2.5 p-2.5 rounded-lg text-[11px]" style="background:rgb(var(--c-surface));border:1px solid rgb(var(--c-line))">
+          <span class="font-semibold text-ink">Not ranked yet.</span>
+          <span class="text-ink2">${st.answered < st.min_answered
+            ? `${st.min_answered - st.answered} more answers to qualify  -  you are on ${st.answered}.`
+            : `You are at ${st.accuracy}% accuracy and need ${st.min_accuracy}%. Slow down and it climbs.`}</span>
+        </div>` : ''}
       <div class="mt-3">${rows}${mine}</div>
     </div>`;
 }
@@ -7767,8 +7778,9 @@ function renderStudySession() {
   const card = currentQueue()[idx];
   const deck = getDeck(card.deckId);
   const deckId = card.deckId, skillId = card.skillId;
-  const goal = state.dailyGoal || 10, done = studiedToday();
-  const pct = Math.min(100, Math.round((done / goal) * 100));
+  const runResults = state.ui.studyResults || [];
+  const runDone = runResults.filter(r => r.graded).length;
+  const runRight = runResults.filter(r => r.graded && r.correct).length;
 
   return `<div class="p-4 space-y-3">
     <div class="flex items-center justify-between gap-2">
@@ -7776,12 +7788,11 @@ function renderStudySession() {
       ${meta.endless ? `<button data-action="end-session" class="shrink-0 px-2.5 py-1.5 rounded-lg bg-surface2 border border-line text-[11px] font-bold text-ink2">Finish</button>` : ''}
     </div>
     ${meta.endless ? `
-      <div class="flex items-center gap-2">
-        <span class="text-[10px] text-ink3 shrink-0">Today</span>
-        <div class="flex-1 h-1.5 bg-surface2 rounded-full overflow-hidden">
-          <div class="h-full ${goalMetToday() ? 'bg-good' : 'bg-accent-500'}" style="width:${pct}%"></div>
-        </div>
-        <span class="text-[10px] font-bold text-ink shrink-0">${done}/${goal}</span>
+      <div class="flex items-center gap-3 text-[10.5px] text-ink3">
+        <span><span class="font-mono font-semibold text-ink">${runDone}</span> answered this run</span>
+        <span class="w-px h-3 bg-linesoft"></span>
+        <span><span class="font-mono font-semibold text-ink">${runRight}</span> right</span>
+        ${runDone ? `<span class="w-px h-3 bg-linesoft"></span><span class="font-mono">${Math.round((runRight / runDone) * 100)}%</span>` : ''}
       </div>` : ''}
     ${isShaky(deckId, skillId) ? `
       <div class="flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1.5 rounded-lg" style="background:rgb(var(--c-peach-100));color:rgb(var(--c-peach-700))">
