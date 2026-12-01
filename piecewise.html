@@ -4386,6 +4386,137 @@ function markActivity() {
    backend, the shape of the thing is already right and no stored password
    has to be migrated out of plaintext.
    ========================================================================== */
+/* ============================== CLOUD ==============================
+   Accounts and scores on a server, so a person is a person rather than a
+   browser. Everything below is DORMANT until the two values in CLOUD are
+   filled in: with them blank the app behaves exactly as it always has,
+   saving to this device and nothing else.
+
+   To turn it on, paste the project's URL and anon public key below. Both are
+   meant to be public  -  they ship inside the app where anyone can read them.
+   What keeps people out of each other's rows is the row-level security in
+   supabase/schema.sql, not secrecy. The service_role key and the database
+   password must never appear here. */
+const CLOUD = {
+  url:     '',   // e.g. https://abcdefgh.supabase.co
+  anonKey: '',   // the long key beginning eyJ
+};
+const CLOUD_SESSION_KEY = 'piecewise_cloud_session';
+const cloudOn = () => !!(CLOUD.url && CLOUD.anonKey);
+
+let cloudSession = null;      // { access_token, refresh_token, expires_at, user }
+
+function loadCloudSession() {
+  try {
+    const raw = localStorage.getItem(CLOUD_SESSION_KEY);
+    cloudSession = raw ? JSON.parse(raw) : null;
+  } catch (e) { cloudSession = null; }
+}
+function saveCloudSession(sess) {
+  cloudSession = sess;
+  try {
+    if (sess) localStorage.setItem(CLOUD_SESSION_KEY, JSON.stringify(sess));
+    else localStorage.removeItem(CLOUD_SESSION_KEY);
+  } catch (e) {}
+}
+
+// A username is not an email, and the auth table wants one. The address is
+// never sent anywhere, and the real username rides along in the metadata for
+// the trigger in schema.sql to copy into profiles.
+const cloudEmailFor = (username) =>
+  `${String(username).trim().toLowerCase().replace(/[^a-z0-9]+/g, '.').replace(/^\.|\.$/g, '')}@piecewise.app`;
+
+async function cloudCall(path, opts) {
+  const o = opts || {};
+  const headers = Object.assign(
+    { 'apikey': CLOUD.anonKey, 'Content-Type': 'application/json' },
+    o.auth !== false && cloudSession ? { 'Authorization': `Bearer ${cloudSession.access_token}` } : {},
+    o.headers || {}
+  );
+  const res = await fetch(CLOUD.url.replace(/\/$/, '') + path, {
+    method: o.method || 'GET', headers, body: o.body ? JSON.stringify(o.body) : undefined,
+  });
+  const text = await res.text();
+  let data = null;
+  try { data = text ? JSON.parse(text) : null; } catch (e) { data = { raw: text }; }
+  if (!res.ok) {
+    const msg = (data && (data.error_description || data.msg || data.message || data.error)) || `HTTP ${res.status}`;
+    throw new Error(msg);
+  }
+  return data;
+}
+
+function rememberSession(d) {
+  if (!d || !d.access_token) return null;
+  const sess = {
+    access_token: d.access_token,
+    refresh_token: d.refresh_token,
+    expires_at: Date.now() + ((d.expires_in || 3600) * 1000) - 60000,
+    user: d.user || null,
+  };
+  saveCloudSession(sess);
+  return sess;
+}
+
+// Tokens last an hour. Refresh before a call rather than letting one fail, and
+// treat a dead refresh token as a sign-out rather than an error to show.
+async function cloudReady() {
+  if (!cloudOn() || !cloudSession) return false;
+  if (Date.now() < cloudSession.expires_at) return true;
+  try {
+    const d = await cloudCall('/auth/v1/token?grant_type=refresh_token', {
+      method: 'POST', auth: false, body: { refresh_token: cloudSession.refresh_token },
+    });
+    return !!rememberSession(d);
+  } catch (e) { saveCloudSession(null); return false; }
+}
+
+async function cloudSignUp(username, password) {
+  const d = await cloudCall('/auth/v1/signup', {
+    method: 'POST', auth: false,
+    body: { email: cloudEmailFor(username), password, data: { username: String(username).trim() } },
+  });
+  // With "Confirm email" left on there is no session yet, and the account can
+  // never be used. Say so plainly rather than looking like it worked.
+  if (!d || !d.access_token) throw new Error('Account made, but sign-in is held up by email confirmation. Turn Confirm email off in Supabase.');
+  return rememberSession(d);
+}
+
+async function cloudSignIn(username, password) {
+  const d = await cloudCall('/auth/v1/token?grant_type=password', {
+    method: 'POST', auth: false, body: { email: cloudEmailFor(username), password },
+  });
+  return rememberSession(d);
+}
+
+function cloudSignOut() {
+  if (cloudOn() && cloudSession) {
+    cloudCall('/auth/v1/logout', { method: 'POST' }).catch(() => {});
+  }
+  saveCloudSession(null);
+}
+
+/* Scores. Sent as a delta through bump_score so two devices answering at once
+   cannot overwrite each other, and failures are swallowed: a board that did
+   not update is never a reason to interrupt somebody mid-question. */
+async function cloudBumpScore(exam, correct, answered, run) {
+  if (!(await cloudReady())) return;
+  try {
+    await cloudCall('/rest/v1/rpc/bump_score', {
+      method: 'POST',
+      body: { p_exam: exam || 'SAT', p_correct: correct || 0, p_answered: answered || 0, p_run: run || 0 },
+    });
+  } catch (e) {}
+}
+
+async function cloudLeaderboard(exam) {
+  if (!(await cloudReady())) return [];
+  const q = exam && exam !== 'all' ? `&exam=eq.${encodeURIComponent(exam)}` : '';
+  try {
+    return await cloudCall(`/rest/v1/leaderboard?select=username,exam,correct,answered,best_run,rank_points,rank,accuracy&order=correct.desc&limit=50${q}`) || [];
+  } catch (e) { return []; }
+}
+
 const ACCOUNTS_KEY = 'piecewise_accounts';
 const LEGACY_STATE_KEY = 'piecewise_v2';      // the single-user save, pre-accounts
 const PBKDF2_ROUNDS = 120000;
@@ -4458,11 +4589,22 @@ function passwordProblem(pw) {
    find an empty streak. Only the FIRST account gets it; after that a new account
    starts clean, which is what sharing a device is supposed to mean. */
 async function signUp(username, password) {
+  // With a server configured the account is made there, so it exists on every
+  // device rather than this one. The local record stays either way: it is what
+  // keys this device's saved progress.
+  let cloudId = null;
+  if (cloudOn()) {
+    const sess = await cloudSignUp(username, password);
+    cloudId = sess && sess.user && sess.user.id;
+  }
   const salt = randomSalt();
   const { hash, algo } = await hashPassword(password, salt);
   const first = accounts.users.length === 0;
   const user = {
-    id: uid('u'), username: String(username).trim(), salt, hash, algo,
+    // Keying the local record on the server's id means the same account lands
+    // on the same save slot on every device it is used from.
+    id: cloudId ? `u_${cloudId}` : uid('u'),
+    username: String(username).trim(), salt, hash, algo, cloudId: cloudId || null,
     createdAt: todayStr(), lastSeen: todayStr(),
   };
   accounts.users.push(user);
@@ -4482,6 +4624,36 @@ async function signUp(username, password) {
   return { user, adopted };
 }
 async function signIn(username, password) {
+  // The server is the authority when there is one, so an account made on
+  // another phone signs in here. If the network is down we still try this
+  // device, which is what keeps the app usable on a bus.
+  if (cloudOn()) {
+    try {
+      const sess = await cloudSignIn(username, password);
+      const cloudId = sess && sess.user && sess.user.id;
+      if (cloudId) {
+        const id = `u_${cloudId}`;
+        let u = accounts.users.find(x => x.id === id);
+        if (!u) {
+          // First time on this device: mint the local record from the
+          // credentials that just worked against the server.
+          const salt = randomSalt();
+          const { hash, algo } = await hashPassword(password, salt);
+          u = { id, username: String(username).trim(), salt, hash, algo, cloudId,
+                createdAt: todayStr(), lastSeen: todayStr() };
+          accounts.users.push(u);
+        }
+        u.lastSeen = todayStr();
+        accounts.activeId = u.id;
+        saveAccounts();
+        return u;
+      }
+    } catch (e) {
+      // A wrong password is a refusal, not an outage: do not quietly fall
+      // through to a local account that happens to share the name.
+      if (!/fetch|network|Failed/i.test(e.message || '')) return null;
+    }
+  }
   const user = findUser(username);
   // Same message either way: on a shared device, "no such user" tells the next
   // person which usernames exist, which is not theirs to learn.
@@ -4494,6 +4666,7 @@ async function signIn(username, password) {
 function signOut() {
   flushUsage();
   saveState();
+  cloudSignOut();
   accounts.activeId = null;
   saveAccounts();
   state = freshState();
@@ -6581,6 +6754,11 @@ function completeStudyCard(deckId, skillId, selectedIndex, cardId) {
   const live = queuedCard(deckId, cardId || skillId, skillId);
   const fallback = getDeck(deckId)?.cards?.find(c => c.id === skillId);
   const correct = (live || fallback)?.correctIndex === selectedIndex;
+  // Fire and forget: the board updating is never worth a pause mid-question,
+  // and with no server configured this does nothing at all.
+  if (cloudOn()) {
+    cloudBumpScore(getDeck(deckId)?.exam || 'SAT', correct ? 1 : 0, 1, state.ui.studyRun || 0);
+  }
   // Keep the running history, not just the last answer: the mix needs to know how
   // often a skill has been missed and whether it has since been shored up.
   // Progress keys on the SKILL, not the instance: "still shaky on systems of
@@ -7025,6 +7203,14 @@ function renderExamGrid() {
     ${dailyGoalCardHTML()}
     ${dueTodayCardHTML(null)}
     ${sectionRuleHTML('Test prep', 'Pick the exam you are studying for. We’ll remember it.')}
+    <button data-action="open-leaderboard" class="w-full flex items-center gap-3 p-3 rounded-xl bg-surface border border-line text-left">
+      <span class="w-9 h-9 rounded-full bg-surface2 border border-line flex items-center justify-center shrink-0" style="color:rgb(var(--c-leather-ink))">${icon('trendingUp','w-4 h-4')}</span>
+      <span class="min-w-0 flex-1">
+        <span class="block text-[13px] font-semibold text-ink">Leaderboard</span>
+        <span class="block text-[10.5px] text-ink2 mt-0.5">Who is getting the most right</span>
+      </span>
+      ${icon('chevronRight','w-4 h-4 text-ink3 shrink-0')}
+    </button>
     <div class="grid grid-cols-2 gap-3">${cards}</div>
   </div>`;
 }
@@ -7416,6 +7602,85 @@ function totalCardsReviewed() {
   let n = 0;
   Object.values(state.studyProgress).forEach(deck => { n += Object.keys(deck).length; });
   return n;
+}
+
+/* ============================== LEADERBOARD ==============================
+   Ranks come from challenges, not from answering alone, so somebody who grinds
+   all day does not out-rank somebody who actually wins. The board itself is
+   ordered on questions right, which is the thing everyone can see themselves
+   climbing. Mirrors rank_name() in supabase/schema-compete.sql. */
+const RANKS = [
+  { at: 1000, name: 'Professor' },
+  { at:  500, name: 'Diamond' },
+  { at:  250, name: 'Gold' },
+  { at:  100, name: 'Silver' },
+  { at:    0, name: 'Bronze' },
+];
+const rankFor = (points) => (RANKS.find(r => (points || 0) >= r.at) || RANKS[RANKS.length - 1]).name;
+const RANK_TINT = {
+  Professor: 'var(--c-accent-800)',
+  Diamond:   'var(--c-sky-700)',
+  Gold:      'var(--c-peach-700)',
+  Silver:    'var(--c-ink2)',
+  Bronze:    'var(--c-leather-ink)',
+};
+function rankChipHTML(name) {
+  return `<span class="uppercase px-1.5 py-0.5 rounded" style="color:rgb(${RANK_TINT[name] || 'var(--c-ink2)'});border:1px solid rgb(${RANK_TINT[name] || 'var(--c-ink2)'})">${name}</span>`;
+}
+
+let leaderboardExam = 'all';
+
+async function openLeaderboard(exam) {
+  if (exam) leaderboardExam = exam;
+  const root = document.getElementById('overlay-root');
+  const me = (currentUser() || {}).username || '';
+  const tabs = ['all', 'SAT', 'ACT', 'GMAT', 'LSAT'];
+
+  const shell = (body) => `
+    <div class="absolute inset-0 bg-bg z-50 flex flex-col">
+      <div class="app-header p-4 border-b border-line flex items-center justify-between bg-bg shrink-0">
+        <h3 class="text-sm font-bold text-ink font-display">Leaderboard</h3>
+        <button data-action="close-overlay-generic" class="p-1.5 rounded-lg bg-surface2 border border-line text-ink2">${icon('x','w-4 h-4')}</button>
+      </div>
+      <div class="px-4 pt-3 shrink-0 flex gap-1.5 overflow-x-auto no-scrollbar">
+        ${tabs.map(t => `<button data-action="leaderboard-exam" data-exam="${t}"
+            class="px-3 py-1.5 rounded-lg text-[11.5px] font-semibold shrink-0 ${
+              t === leaderboardExam ? 'grad-btn' : 'bg-surface border border-line text-ink2'}">${t === 'all' ? 'All' : t}</button>`).join('')}
+      </div>
+      <div class="flex-1 overflow-y-auto no-scrollbar p-4 space-y-3">${body}</div>
+    </div>`;
+
+  if (!cloudOn()) {
+    root.innerHTML = shell(`
+      <div class="p-4 rounded-xl bg-surface border border-line space-y-3">
+        ${mascotSaysHTML({
+          right: false,
+          eyebrow: 'Nobody to rank yet',
+          body: 'Piecewise still keeps every account on the phone that made it, so there is no shared list to build a board from. Connect the project and this fills in by itself.',
+        })}
+      </div>`);
+    return;
+  }
+
+  root.innerHTML = shell(`<div class="text-[12px] text-ink3 p-2">Loading…</div>`);
+  const rows = await cloudLeaderboard(leaderboardExam);
+  if (!rows.length) {
+    root.innerHTML = shell(`<div class="p-4 rounded-xl bg-surface border border-line text-[12px] text-ink2">
+      Nobody has answered anything on this board yet. Be first.</div>`);
+    return;
+  }
+  root.innerHTML = shell(rows.map((r, i) => `
+    <div class="flex items-center gap-3 p-3 rounded-xl ${r.username === me ? 'bg-surface2' : 'bg-surface'} border border-line">
+      <span class="font-mono text-[13px] text-ink3 w-6 shrink-0 text-right">${i + 1}</span>
+      <span class="min-w-0 flex-1">
+        <span class="block text-[13px] font-semibold text-ink truncate">${escapeHtml(r.username)}${r.username === me ? ' — you' : ''}</span>
+        <span class="block mt-1">${rankChipHTML(r.rank || rankFor(r.rank_points))}</span>
+      </span>
+      <span class="text-right shrink-0">
+        <span class="block font-display text-[17px] text-ink leading-none">${r.correct}</span>
+        <span class="block text-[9.5px] text-ink3 mt-1">${r.accuracy}% right</span>
+      </span>
+    </div>`).join(''));
 }
 
 function openSettingsSheet() {
@@ -7880,6 +8145,8 @@ document.addEventListener('click', e => {
 
   else if (a === 'share-sheet') shareSheet(t.dataset.ass);
   else if (a === 'open-settings') openSettingsSheet();
+  else if (a === 'open-leaderboard') openLeaderboard();
+  else if (a === 'leaderboard-exam') openLeaderboard(t.dataset.exam);
   else if (a === 'set-theme') setTheme(t.dataset.themeMode);
   else if (a === 'close-settings') { document.getElementById('overlay-root').innerHTML = ''; }
   else if (a === 'close-overlay-generic') { document.getElementById('overlay-root').innerHTML = ''; }
@@ -7954,6 +8221,7 @@ document.addEventListener('input', e => {
 
 /* ============================== BOOT ============================== */
 loadAccounts();
+loadCloudSession();                // a server session outlives this device's record
 applyTheme();                      // before either branch, so the gate isn't a flash of white
 if (accounts.activeId && accounts.users.some(u => u.id === accounts.activeId)) {
   // Staying signed in is the whole point of remembering people: the gate is for
