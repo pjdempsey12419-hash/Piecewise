@@ -4402,7 +4402,87 @@ const CLOUD = {
   anonKey: '',   // the long key beginning eyJ
 };
 const CLOUD_SESSION_KEY = 'piecewise_cloud_session';
+const CLOUD_CONFIG_KEY = 'piecewise_cloud_config';
 const cloudOn = () => !!(CLOUD.url && CLOUD.anonKey);
+
+/* The two values can also be pasted into the app from Settings, which is how
+   this gets switched on without a deploy. Anything saved there wins over the
+   blanks above, so filling those in later is still the way to turn it on for
+   everybody at once. */
+function loadCloudConfig() {
+  try {
+    const c = JSON.parse(localStorage.getItem(CLOUD_CONFIG_KEY) || 'null');
+    if (c && c.url && c.anonKey) { CLOUD.url = c.url; CLOUD.anonKey = c.anonKey; }
+  } catch (e) {}
+}
+function saveCloudConfig(url, anonKey) {
+  CLOUD.url = url; CLOUD.anonKey = anonKey;
+  try { localStorage.setItem(CLOUD_CONFIG_KEY, JSON.stringify({ url, anonKey })); } catch (e) {}
+}
+function clearCloudConfig() {
+  CLOUD.url = ''; CLOUD.anonKey = '';
+  try { localStorage.removeItem(CLOUD_CONFIG_KEY); } catch (e) {}
+  saveCloudSession(null);
+}
+
+// Both keys Supabase shows you are JWTs beginning eyJ, and pasting the wrong
+// one hands out a key that ignores every rule in the database. The role is
+// written inside the token, so check it rather than trusting the clipboard.
+function jwtRole(key) {
+  try {
+    const body = String(key).split('.')[1];
+    if (!body) return null;
+    const json = atob(body.replace(/-/g, '+').replace(/_/g, '/'));
+    const claims = JSON.parse(json);
+    return claims.role || (claims.ref ? 'anon' : null);
+  } catch (e) { return null; }
+}
+function cloudConfigProblem(url, key) {
+  const u = String(url || '').trim().replace(/\/$/, '');
+  if (!/^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(u)) {
+    return 'That is not the Project URL. It looks like https://something.supabase.co — Project Settings, then API, the box at the top.';
+  }
+  const role = jwtRole(key);
+  if (role === 'service_role') {
+    return 'That is the service_role key. It ignores every rule in the database and must never go inside the app. Go back and copy the anon public one instead.';
+  }
+  if (!role) return 'That key cannot be read. Copy the whole anon public key — it is long and starts with eyJ.';
+  if (role !== 'anon') return `That key is for the role "${role}". The app needs the anon public one.`;
+  return null;
+}
+
+/* Says exactly which step is missing rather than "it didn't work": wrong key,
+   schema never run, or the server simply unreachable. */
+async function cloudTest(url, key) {
+  const base = String(url).trim().replace(/\/$/, '');
+  const head = { apikey: key, Authorization: `Bearer ${key}` };
+  const checks = [];
+  const probe = async (table) => {
+    const res = await fetch(`${base}/rest/v1/${table}?select=*&limit=1`, { headers: head });
+    if (res.status === 404) return 'missing';
+    if (res.status === 401 || res.status === 403) return 'key';
+    if (!res.ok) {
+      const t = await res.text();
+      return /does not exist|Could not find the table/i.test(t) ? 'missing' : 'error';
+    }
+    return 'ok';
+  };
+  try {
+    const profiles = await probe('profiles');
+    if (profiles === 'key') return [{ ok: false, text: 'The key was refused. Copy the anon public key again.' }];
+    checks.push(profiles === 'ok'
+      ? { ok: true,  text: 'Reached the project, and accounts are set up.' }
+      : { ok: false, text: 'Reached the project, but schema.sql has not been run. SQL Editor, paste it, Run.' });
+    const board = await probe('leaderboard');
+    checks.push(board === 'ok'
+      ? { ok: true,  text: 'The leaderboard tables are there.' }
+      : { ok: false, text: 'schema-compete.sql has not been run yet, so there is no board.' });
+  } catch (e) {
+    return [{ ok: false, text: 'Could not reach that URL at all. Check it, and check you are online.' }];
+  }
+  checks.push({ ok: true, text: 'One thing left that cannot be checked from here: Authentication, Sign In / Providers, Email — Confirm email must be OFF, or every sign-up fails.' });
+  return checks;
+}
 
 let cloudSession = null;      // { access_token, refresh_token, expires_at, user }
 
@@ -7683,6 +7763,81 @@ async function openLeaderboard(exam) {
     </div>`).join(''));
 }
 
+/* ============================== CONNECT ==============================
+   Pasting the project's two public values in here is what turns accounts,
+   the board and challenges on. It is in the app rather than only in the
+   source so it can be done from the phone holding the dashboard, without
+   waiting on a deploy. */
+function openConnectSheet(msgHTML) {
+  const root = document.getElementById('overlay-root');
+  const on = cloudOn();
+  root.innerHTML = `
+    <div class="absolute inset-0 bg-bg z-50 flex flex-col">
+      <div class="app-header p-4 border-b border-line flex items-center justify-between bg-bg shrink-0">
+        <h3 class="text-sm font-bold text-ink font-display">Server</h3>
+        <button data-action="close-overlay-generic" class="p-1.5 rounded-lg bg-surface2 border border-line text-ink2">${icon('x','w-4 h-4')}</button>
+      </div>
+      <div class="flex-1 overflow-y-auto no-scrollbar p-4 space-y-4">
+        ${mascotSaysHTML({
+          right: on,
+          eyebrow: on ? 'Connected' : 'Not connected yet',
+          body: on
+            ? 'Accounts, the leaderboard and challenges are running against your project.'
+            : 'Until this is filled in, every account lives on the phone that made it — which is why people have to sign up again on a new phone, and why there is no board.',
+        })}
+
+        <div class="p-4 rounded-xl bg-surface border border-line space-y-3">
+          <div>
+            <label class="uppercase text-ink3 block mb-1.5" for="cloud-url">Project URL</label>
+            <input id="cloud-url" type="url" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false"
+                   value="${escapeHtml(CLOUD.url || '')}" placeholder="https://something.supabase.co"
+                   class="w-full px-3 py-2.5 rounded-lg bg-bg border border-line text-[12.5px] font-mono">
+          </div>
+          <div>
+            <label class="uppercase text-ink3 block mb-1.5" for="cloud-key">anon public key</label>
+            <textarea id="cloud-key" rows="3" autocapitalize="off" autocorrect="off" spellcheck="false"
+                      placeholder="eyJhbGciOi…"
+                      class="w-full px-3 py-2.5 rounded-lg bg-bg border border-line text-[11px] font-mono resize-none">${escapeHtml(CLOUD.anonKey || '')}</textarea>
+          </div>
+          <p class="text-[10.5px] text-ink3 leading-relaxed">
+            Supabase &rarr; Project Settings &rarr; API. Both of these are meant to be public; they ship inside the app.
+            Never paste the <span class="font-mono">service_role</span> key or the database password — this screen refuses the first one.
+          </p>
+          <div class="flex gap-2">
+            <button data-action="cloud-save" class="flex-1 px-4 py-2.5 rounded-lg grad-btn text-xs">Connect</button>
+            ${on ? `<button data-action="cloud-forget" class="px-4 py-2.5 rounded-lg bg-surface2 border border-line text-xs text-ink2">Disconnect</button>` : ''}
+          </div>
+        </div>
+
+        <div id="cloud-result" class="space-y-2">${msgHTML || ''}</div>
+      </div>
+    </div>`;
+}
+
+function cloudNoteHTML(ok, text) {
+  const tint = ok ? 'var(--c-good-ink)' : 'var(--c-leather-ink)';
+  return `<div class="flex gap-2.5 p-3 rounded-xl bg-surface border border-line" style="border-left:2px solid rgb(${tint})">
+    <span class="shrink-0 mt-0.5" style="color:rgb(${tint})">${icon(ok ? 'checkCircle' : 'info', 'w-3.5 h-3.5')}</span>
+    <span class="text-[11.5px] text-ink2 leading-relaxed">${text}</span>
+  </div>`;
+}
+
+async function cloudSaveFromSheet() {
+  const url = (document.getElementById('cloud-url') || {}).value || '';
+  const key = ((document.getElementById('cloud-key') || {}).value || '').trim();
+  const out = document.getElementById('cloud-result');
+  const problem = cloudConfigProblem(url, key);
+  if (problem) { if (out) out.innerHTML = cloudNoteHTML(false, escapeHtml(problem)); return; }
+  if (out) out.innerHTML = `<div class="text-[12px] text-ink3 p-2">Checking…</div>`;
+  const checks = await cloudTest(url, key);
+  const good = checks.every(c => c.ok);
+  if (good) saveCloudConfig(String(url).trim().replace(/\/$/, ''), key);
+  const head = good
+    ? cloudNoteHTML(true, 'Saved. Sign out and back in to make your account a real one.')
+    : cloudNoteHTML(false, 'Not saved yet — finish the steps below, then press Connect again.');
+  if (out) out.innerHTML = head + checks.map(c => cloudNoteHTML(c.ok, escapeHtml(c.text))).join('');
+}
+
 function openSettingsSheet() {
   const root = document.getElementById('overlay-root');
   const goalIsPreset = GOAL_CHOICES.includes(state.dailyGoal || 10);
@@ -7712,6 +7867,11 @@ function openSettingsSheet() {
           <button data-action="open-usage" class="w-full p-3.5 rounded-xl bg-surface border border-line flex items-center gap-3 text-left">
             ${icon('barChart','w-4 h-4 text-accent-500 shrink-0')}
             <div class="min-w-0 flex-1"><div class="text-xs font-bold text-ink">Your usage</div><div class="text-[10.5px] text-ink3">${activeDayCount()} day${activeDayCount() === 1 ? '' : 's'} &middot; ${fmtDuration(totalUsageSeconds())} &middot; send it to the developer</div></div>
+            ${icon('chevronRight','w-4 h-4 text-ink3 shrink-0')}
+          </button>
+          <button data-action="open-connect" class="w-full p-3.5 rounded-xl bg-surface border border-line flex items-center gap-3 text-left">
+            <span class="shrink-0" style="color:rgb(var(--c-leather-ink))">${icon('sparkle','w-4 h-4')}</span>
+            <div class="min-w-0 flex-1"><div class="text-xs font-bold text-ink">Server</div><div class="text-[10.5px] text-ink3">${cloudOn() ? 'Connected &middot; accounts work on any phone' : 'Not connected &middot; accounts live on this phone only'}</div></div>
             ${icon('chevronRight','w-4 h-4 text-ink3 shrink-0')}
           </button>
           <button data-action="sign-out" class="w-full p-3.5 rounded-xl bg-surface border border-line flex items-center gap-3 text-left">
@@ -8145,6 +8305,9 @@ document.addEventListener('click', e => {
 
   else if (a === 'share-sheet') shareSheet(t.dataset.ass);
   else if (a === 'open-settings') openSettingsSheet();
+  else if (a === 'open-connect') openConnectSheet();
+  else if (a === 'cloud-save') cloudSaveFromSheet();
+  else if (a === 'cloud-forget') { clearCloudConfig(); openConnectSheet(cloudNoteHTML(false, 'Disconnected. Accounts are back to this device only.')); }
   else if (a === 'open-leaderboard') openLeaderboard();
   else if (a === 'leaderboard-exam') openLeaderboard(t.dataset.exam);
   else if (a === 'set-theme') setTheme(t.dataset.themeMode);
@@ -8221,6 +8384,7 @@ document.addEventListener('input', e => {
 
 /* ============================== BOOT ============================== */
 loadAccounts();
+loadCloudConfig();                 // before anything asks whether there is a server
 loadCloudSession();                // a server session outlives this device's record
 applyTheme();                      // before either branch, so the gate isn't a flash of white
 if (accounts.activeId && accounts.users.some(u => u.id === accounts.activeId)) {
