@@ -4398,91 +4398,11 @@ function markActivity() {
    supabase/schema.sql, not secrecy. The service_role key and the database
    password must never appear here. */
 const CLOUD = {
-  url:     '',   // e.g. https://abcdefgh.supabase.co
-  anonKey: '',   // the long key beginning eyJ
+  url:     'https://fsldcjuazfwlfnyrhthx.supabase.co',
+  anonKey: 'sb_publishable_GdlLBCzk5PQD9N_EeEgTUQ_RxkP-DlB',   // publishable key: public by design
 };
 const CLOUD_SESSION_KEY = 'piecewise_cloud_session';
-const CLOUD_CONFIG_KEY = 'piecewise_cloud_config';
 const cloudOn = () => !!(CLOUD.url && CLOUD.anonKey);
-
-/* The two values can also be pasted into the app from Settings, which is how
-   this gets switched on without a deploy. Anything saved there wins over the
-   blanks above, so filling those in later is still the way to turn it on for
-   everybody at once. */
-function loadCloudConfig() {
-  try {
-    const c = JSON.parse(localStorage.getItem(CLOUD_CONFIG_KEY) || 'null');
-    if (c && c.url && c.anonKey) { CLOUD.url = c.url; CLOUD.anonKey = c.anonKey; }
-  } catch (e) {}
-}
-function saveCloudConfig(url, anonKey) {
-  CLOUD.url = url; CLOUD.anonKey = anonKey;
-  try { localStorage.setItem(CLOUD_CONFIG_KEY, JSON.stringify({ url, anonKey })); } catch (e) {}
-}
-function clearCloudConfig() {
-  CLOUD.url = ''; CLOUD.anonKey = '';
-  try { localStorage.removeItem(CLOUD_CONFIG_KEY); } catch (e) {}
-  saveCloudSession(null);
-}
-
-// Both keys Supabase shows you are JWTs beginning eyJ, and pasting the wrong
-// one hands out a key that ignores every rule in the database. The role is
-// written inside the token, so check it rather than trusting the clipboard.
-function jwtRole(key) {
-  try {
-    const body = String(key).split('.')[1];
-    if (!body) return null;
-    const json = atob(body.replace(/-/g, '+').replace(/_/g, '/'));
-    const claims = JSON.parse(json);
-    return claims.role || (claims.ref ? 'anon' : null);
-  } catch (e) { return null; }
-}
-function cloudConfigProblem(url, key) {
-  const u = String(url || '').trim().replace(/\/$/, '');
-  if (!/^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(u)) {
-    return 'That is not the Project URL. It looks like https://something.supabase.co — Project Settings, then API, the box at the top.';
-  }
-  const role = jwtRole(key);
-  if (role === 'service_role') {
-    return 'That is the service_role key. It ignores every rule in the database and must never go inside the app. Go back and copy the anon public one instead.';
-  }
-  if (!role) return 'That key cannot be read. Copy the whole anon public key — it is long and starts with eyJ.';
-  if (role !== 'anon') return `That key is for the role "${role}". The app needs the anon public one.`;
-  return null;
-}
-
-/* Says exactly which step is missing rather than "it didn't work": wrong key,
-   schema never run, or the server simply unreachable. */
-async function cloudTest(url, key) {
-  const base = String(url).trim().replace(/\/$/, '');
-  const head = { apikey: key, Authorization: `Bearer ${key}` };
-  const checks = [];
-  const probe = async (table) => {
-    const res = await fetch(`${base}/rest/v1/${table}?select=*&limit=1`, { headers: head });
-    if (res.status === 404) return 'missing';
-    if (res.status === 401 || res.status === 403) return 'key';
-    if (!res.ok) {
-      const t = await res.text();
-      return /does not exist|Could not find the table/i.test(t) ? 'missing' : 'error';
-    }
-    return 'ok';
-  };
-  try {
-    const profiles = await probe('profiles');
-    if (profiles === 'key') return [{ ok: false, text: 'The key was refused. Copy the anon public key again.' }];
-    checks.push(profiles === 'ok'
-      ? { ok: true,  text: 'Reached the project, and accounts are set up.' }
-      : { ok: false, text: 'Reached the project, but schema.sql has not been run. SQL Editor, paste it, Run.' });
-    const board = await probe('leaderboard');
-    checks.push(board === 'ok'
-      ? { ok: true,  text: 'The leaderboard tables are there.' }
-      : { ok: false, text: 'schema-compete.sql has not been run yet, so there is no board.' });
-  } catch (e) {
-    return [{ ok: false, text: 'Could not reach that URL at all. Check it, and check you are online.' }];
-  }
-  checks.push({ ok: true, text: 'One thing left that cannot be checked from here: Authentication, Sign In / Providers, Email — Confirm email must be OFF, or every sign-up fails.' });
-  return checks;
-}
 
 let cloudSession = null;      // { access_token, refresh_token, expires_at, user }
 
@@ -4597,6 +4517,69 @@ async function cloudLeaderboard(exam) {
   } catch (e) { return []; }
 }
 
+/* Activity. Every track() call becomes a row in user_events, and each day's
+   time / opens / cards becomes a row in usage_daily, so the admin_* views in
+   Supabase show who is using what. Events queue up and go out in small
+   batches; a failed send keeps them for the next try, and nothing here is
+   ever allowed to interrupt the person using the app. */
+const CLOUD_QUEUE_KEY = 'piecewise_cloud_queue';
+const CLOUD_FLUSH_MS = 20000;
+let cloudQueue = [];
+let cloudFlushing = false;
+
+function loadCloudQueue() {
+  try { cloudQueue = JSON.parse(localStorage.getItem(CLOUD_QUEUE_KEY) || '[]') || []; } catch (e) { cloudQueue = []; }
+}
+function saveCloudQueue() {
+  try { localStorage.setItem(CLOUD_QUEUE_KEY, JSON.stringify(cloudQueue.slice(-500))); } catch (e) {}
+}
+function cloudLogEvent(event, detail) {
+  if (!cloudOn() || !cloudSession) return;
+  const owner = cloudSession.user && cloudSession.user.id;
+  if (!owner) return;
+  cloudQueue.push({ user_id: owner, event: String(event).slice(0, 100), detail: detail || {},
+                    created_at: new Date().toISOString() });
+  saveCloudQueue();
+}
+async function cloudFlush() {
+  if (cloudFlushing || !cloudOn() || !cloudSession) return;
+  cloudFlushing = true;
+  try {
+    if (!(await cloudReady())) return;
+    const me = cloudSession.user && cloudSession.user.id;
+    // Events: only this session's own (RLS would refuse anyone else's), and
+    // drop anything too old for the server to accept.
+    const weekAgo = Date.now() - 6.5 * 86400000;
+    cloudQueue = cloudQueue.filter(e => Date.parse(e.created_at) > weekAgo);
+    const mine = cloudQueue.filter(e => e.user_id === me).slice(0, 200);
+    if (mine.length) {
+      await cloudCall('/rest/v1/user_events', {
+        method: 'POST', body: mine, headers: { 'Prefer': 'return=minimal' },
+      });
+      const sent = new Set(mine);
+      cloudQueue = cloudQueue.filter(e => !sent.has(e));
+      saveCloudQueue();
+    }
+    // Today's totals, overwritten each time with this device's running count.
+    if (accounts.activeId && state && state.usage) {
+      flushUsage();
+      const day = todayStr();
+      const d = usageDay(day);
+      await cloudCall('/rest/v1/usage_daily?on_conflict=user_id,day', {
+        method: 'POST',
+        headers: { 'Prefer': 'resolution=merge-duplicates,return=minimal' },
+        body: [{ user_id: me, day, seconds: d.sec || 0, opens: d.opens || 0,
+                 cards: (d.f && d.f['study.card']) || 0, features: d.f || {},
+                 updated_at: new Date().toISOString() }],
+      });
+    }
+  } catch (e) {
+    // Offline or refused: keep the queue and try again on the next tick.
+  } finally {
+    cloudFlushing = false;
+  }
+}
+
 const ACCOUNTS_KEY = 'piecewise_accounts';
 const LEGACY_STATE_KEY = 'piecewise_v2';      // the single-user save, pre-accounts
 const PBKDF2_ROUNDS = 120000;
@@ -4709,11 +4692,23 @@ async function signIn(username, password) {
   // device, which is what keeps the app usable on a bus.
   if (cloudOn()) {
     try {
-      const sess = await cloudSignIn(username, password);
+      let sess = null;
+      try {
+        sess = await cloudSignIn(username, password);
+      } catch (err) {
+        // An account made on this device before the server existed is not on
+        // the server yet. If the password is right for it here, move it up now
+        // so it shows on the admin list, keeping its local save slot.
+        if (/fetch|network|Failed/i.test(err.message || '')) throw err;
+        const local = findUser(username);
+        if (!local || local.cloudId || !(await verifyPassword(local, password))) throw err;
+        sess = await cloudSignUp(username, password);
+        if (sess && sess.user) { local.cloudId = sess.user.id; saveAccounts(); }
+      }
       const cloudId = sess && sess.user && sess.user.id;
       if (cloudId) {
         const id = `u_${cloudId}`;
-        let u = accounts.users.find(x => x.id === id);
+        let u = accounts.users.find(x => x.id === id || x.cloudId === cloudId);
         if (!u) {
           // First time on this device: mint the local record from the
           // credentials that just worked against the server.
@@ -4762,8 +4757,9 @@ function signOut() {
    actually visible: a phone left on the study tab in a pocket is not studying,
    and a number that counts it is worse than no number at all.
 
-   This stays on the device with everything else. It leaves only when the person
-   using it taps send, which is the whole consent model  -  see shareUsage. */
+   With CLOUD on, counts and feature names (never answers or uploads) also sync
+   to Supabase  -  see cloudFlush  -  and the sign-up screen says so. The manual
+   send options in shareUsage still work as before. */
 const USAGE_TICK_MS = 5000;
 let usageTickAt = null;
 
@@ -4783,15 +4779,21 @@ function usageDay(iso) {
   return u.days[key];
 }
 // Counts one use of a named feature. Names are dotted so they group in a sheet.
-function track(feature) {
+function track(feature, detail) {
   if (!accounts.activeId) return;
   const u = usage();
   u.features[feature] = (u.features[feature] || 0) + 1;
+  const d = usageDay();                         // per-day counts, for usage_daily
+  if (!d.f) d.f = {};
+  d.f[feature] = (d.f[feature] || 0) + 1;
+  cloudLogEvent(feature, detail);
 }
 function startUsageSession() {
   usageDay().opens += 1;
   usageTickAt = Date.now();
   saveState();
+  cloudLogEvent('app.open', { device: /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) ? 'mobile' : 'desktop' });
+  cloudFlush();
 }
 // Adds the time since the last tick, but only if the tab was visible for it.
 function flushUsage() {
@@ -4933,7 +4935,7 @@ function openUsageSheet() {
 
         <div class="space-y-2 pt-1">
           <h4 class="text-[10px] font-bold text-ink3 uppercase tracking-wider px-1">Send it to the developer</h4>
-          <p class="text-[11px] text-ink2 px-1 leading-relaxed">Nothing leaves this device unless you tap one of these. No answers or uploads are included  -  only the counts above.</p>
+          <p class="text-[11px] text-ink2 px-1 leading-relaxed">These counts also sync to your Piecewise account so the app can be improved. No answers or uploads are ever included  -  only counts like the ones above.</p>
           ${usageFormReady() ? `
             <button data-action="usage-send-form" class="w-full p-3.5 rounded-xl grad-btn flex items-center justify-center gap-2 text-xs">
               ${icon('send','w-4 h-4')} Send usage data
@@ -5055,7 +5057,7 @@ function renderAuthGate() {
           <div>
             <h1 class="text-2xl font-display font-semibold text-ink tracking-tight">${up ? 'Piecewise' : `${partOfDay().word}`}</h1>
             <p class="text-xs text-ink2 mt-1.5">${up
-              ? 'Make an account to keep your progress.'
+              ? 'Make an account to keep your progress. Piecewise records which features you use and for how long (never your answers or uploads) to improve the app.'
               : 'Sign in to pick up where you left off.'}</p>
           </div>
         </div>
@@ -7763,81 +7765,6 @@ async function openLeaderboard(exam) {
     </div>`).join(''));
 }
 
-/* ============================== CONNECT ==============================
-   Pasting the project's two public values in here is what turns accounts,
-   the board and challenges on. It is in the app rather than only in the
-   source so it can be done from the phone holding the dashboard, without
-   waiting on a deploy. */
-function openConnectSheet(msgHTML) {
-  const root = document.getElementById('overlay-root');
-  const on = cloudOn();
-  root.innerHTML = `
-    <div class="absolute inset-0 bg-bg z-50 flex flex-col">
-      <div class="app-header p-4 border-b border-line flex items-center justify-between bg-bg shrink-0">
-        <h3 class="text-sm font-bold text-ink font-display">Server</h3>
-        <button data-action="close-overlay-generic" class="p-1.5 rounded-lg bg-surface2 border border-line text-ink2">${icon('x','w-4 h-4')}</button>
-      </div>
-      <div class="flex-1 overflow-y-auto no-scrollbar p-4 space-y-4">
-        ${mascotSaysHTML({
-          right: on,
-          eyebrow: on ? 'Connected' : 'Not connected yet',
-          body: on
-            ? 'Accounts, the leaderboard and challenges are running against your project.'
-            : 'Until this is filled in, every account lives on the phone that made it — which is why people have to sign up again on a new phone, and why there is no board.',
-        })}
-
-        <div class="p-4 rounded-xl bg-surface border border-line space-y-3">
-          <div>
-            <label class="uppercase text-ink3 block mb-1.5" for="cloud-url">Project URL</label>
-            <input id="cloud-url" type="url" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false"
-                   value="${escapeHtml(CLOUD.url || '')}" placeholder="https://something.supabase.co"
-                   class="w-full px-3 py-2.5 rounded-lg bg-bg border border-line text-[12.5px] font-mono">
-          </div>
-          <div>
-            <label class="uppercase text-ink3 block mb-1.5" for="cloud-key">anon public key</label>
-            <textarea id="cloud-key" rows="3" autocapitalize="off" autocorrect="off" spellcheck="false"
-                      placeholder="eyJhbGciOi…"
-                      class="w-full px-3 py-2.5 rounded-lg bg-bg border border-line text-[11px] font-mono resize-none">${escapeHtml(CLOUD.anonKey || '')}</textarea>
-          </div>
-          <p class="text-[10.5px] text-ink3 leading-relaxed">
-            Supabase &rarr; Project Settings &rarr; API. Both of these are meant to be public; they ship inside the app.
-            Never paste the <span class="font-mono">service_role</span> key or the database password — this screen refuses the first one.
-          </p>
-          <div class="flex gap-2">
-            <button data-action="cloud-save" class="flex-1 px-4 py-2.5 rounded-lg grad-btn text-xs">Connect</button>
-            ${on ? `<button data-action="cloud-forget" class="px-4 py-2.5 rounded-lg bg-surface2 border border-line text-xs text-ink2">Disconnect</button>` : ''}
-          </div>
-        </div>
-
-        <div id="cloud-result" class="space-y-2">${msgHTML || ''}</div>
-      </div>
-    </div>`;
-}
-
-function cloudNoteHTML(ok, text) {
-  const tint = ok ? 'var(--c-good-ink)' : 'var(--c-leather-ink)';
-  return `<div class="flex gap-2.5 p-3 rounded-xl bg-surface border border-line" style="border-left:2px solid rgb(${tint})">
-    <span class="shrink-0 mt-0.5" style="color:rgb(${tint})">${icon(ok ? 'checkCircle' : 'info', 'w-3.5 h-3.5')}</span>
-    <span class="text-[11.5px] text-ink2 leading-relaxed">${text}</span>
-  </div>`;
-}
-
-async function cloudSaveFromSheet() {
-  const url = (document.getElementById('cloud-url') || {}).value || '';
-  const key = ((document.getElementById('cloud-key') || {}).value || '').trim();
-  const out = document.getElementById('cloud-result');
-  const problem = cloudConfigProblem(url, key);
-  if (problem) { if (out) out.innerHTML = cloudNoteHTML(false, escapeHtml(problem)); return; }
-  if (out) out.innerHTML = `<div class="text-[12px] text-ink3 p-2">Checking…</div>`;
-  const checks = await cloudTest(url, key);
-  const good = checks.every(c => c.ok);
-  if (good) saveCloudConfig(String(url).trim().replace(/\/$/, ''), key);
-  const head = good
-    ? cloudNoteHTML(true, 'Saved. Sign out and back in to make your account a real one.')
-    : cloudNoteHTML(false, 'Not saved yet — finish the steps below, then press Connect again.');
-  if (out) out.innerHTML = head + checks.map(c => cloudNoteHTML(c.ok, escapeHtml(c.text))).join('');
-}
-
 function openSettingsSheet() {
   const root = document.getElementById('overlay-root');
   const goalIsPreset = GOAL_CHOICES.includes(state.dailyGoal || 10);
@@ -7867,11 +7794,6 @@ function openSettingsSheet() {
           <button data-action="open-usage" class="w-full p-3.5 rounded-xl bg-surface border border-line flex items-center gap-3 text-left">
             ${icon('barChart','w-4 h-4 text-accent-500 shrink-0')}
             <div class="min-w-0 flex-1"><div class="text-xs font-bold text-ink">Your usage</div><div class="text-[10.5px] text-ink3">${activeDayCount()} day${activeDayCount() === 1 ? '' : 's'} &middot; ${fmtDuration(totalUsageSeconds())} &middot; send it to the developer</div></div>
-            ${icon('chevronRight','w-4 h-4 text-ink3 shrink-0')}
-          </button>
-          <button data-action="open-connect" class="w-full p-3.5 rounded-xl bg-surface border border-line flex items-center gap-3 text-left">
-            <span class="shrink-0" style="color:rgb(var(--c-leather-ink))">${icon('sparkle','w-4 h-4')}</span>
-            <div class="min-w-0 flex-1"><div class="text-xs font-bold text-ink">Server</div><div class="text-[10.5px] text-ink3">${cloudOn() ? 'Connected &middot; accounts work on any phone' : 'Not connected &middot; accounts live on this phone only'}</div></div>
             ${icon('chevronRight','w-4 h-4 text-ink3 shrink-0')}
           </button>
           <button data-action="sign-out" class="w-full p-3.5 rounded-xl bg-surface border border-line flex items-center gap-3 text-left">
@@ -8305,9 +8227,6 @@ document.addEventListener('click', e => {
 
   else if (a === 'share-sheet') shareSheet(t.dataset.ass);
   else if (a === 'open-settings') openSettingsSheet();
-  else if (a === 'open-connect') openConnectSheet();
-  else if (a === 'cloud-save') cloudSaveFromSheet();
-  else if (a === 'cloud-forget') { clearCloudConfig(); openConnectSheet(cloudNoteHTML(false, 'Disconnected. Accounts are back to this device only.')); }
   else if (a === 'open-leaderboard') openLeaderboard();
   else if (a === 'leaderboard-exam') openLeaderboard(t.dataset.exam);
   else if (a === 'set-theme') setTheme(t.dataset.themeMode);
@@ -8384,9 +8303,16 @@ document.addEventListener('input', e => {
 
 /* ============================== BOOT ============================== */
 loadAccounts();
-loadCloudConfig();                 // before anything asks whether there is a server
 loadCloudSession();                // a server session outlives this device's record
 applyTheme();                      // before either branch, so the gate isn't a flash of white
+loadCloudQueue();
+// With the server on, an account only counts once it is linked to it. Anyone
+// still signed in to a device-only account (or whose server session lapsed) is
+// asked to sign in once; signIn() then links it and keeps their progress.
+if (cloudOn() && accounts.activeId) {
+  const me = accounts.users.find(u => u.id === accounts.activeId);
+  if (me && (!me.cloudId || !cloudSession)) accounts.activeId = null;
+}
 if (accounts.activeId && accounts.users.some(u => u.id === accounts.activeId)) {
   // Staying signed in is the whole point of remembering people: the gate is for
   // the first run and for whoever signs out, not a toll on every launch.
@@ -8399,10 +8325,11 @@ if (accounts.activeId && accounts.users.some(u => u.id === accounts.activeId)) {
 
 // Time only accrues while the tab is actually in front; see flushUsage.
 setInterval(() => { flushUsage(); }, USAGE_TICK_MS);
+setInterval(() => { cloudFlush(); }, CLOUD_FLUSH_MS);
 document.addEventListener('visibilitychange', () => {
   flushUsage();
   if (document.visibilityState === 'visible') usageTickAt = Date.now();
-  else saveState();
+  else { saveState(); cloudFlush(); }
 });
 window.addEventListener('pagehide', () => { flushUsage(); saveState(); });
 
