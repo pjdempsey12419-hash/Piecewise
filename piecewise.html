@@ -782,9 +782,9 @@
         <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
         <span class="text-[10px] font-medium">Assignments</span>
       </button>
-      <button data-tab="upload" class="nav-btn flex flex-col items-center gap-1 px-2 py-1 text-ink2">
-        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>
-        <span class="text-[10px] font-medium">Upload</span>
+      <button data-tab="versus" class="nav-btn flex flex-col items-center gap-1 px-2 py-1 text-ink2">
+        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4"/><path d="M5 5h13l-3 4 3 4H5"/></svg>
+        <span class="text-[10px] font-medium">Versus</span>
       </button>
       <button data-tab="work" class="nav-btn flex flex-col items-center gap-1 px-2 py-1 text-ink2">
         <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="4" rx="1"/><rect x="4" y="10" width="16" height="4" rx="1"/><rect x="4" y="16" width="10" height="4" rx="1"/></svg>
@@ -4341,7 +4341,7 @@ function freshState() {
   ui: { tab: 'study', workView: 'list', workAssignmentId: null, workPlayer: null,
         studyDeckId: null, studyCardIndex: 0, studySession: null, studyQueue: null, studyMeta: null,
         studyResults: [], studyEnded: false, studyRun: 0, versus: null,
-        studyView: null, versusExam: null, versusRecord: null, ranksRows: null,
+        versusView: 'versus', versusExam: null, versusRecord: null, ranksRows: null,
         draftText: '', draftAnswers: {}, pendingUpload: null, feedFocusKey: null, feedScope: 'mix', feedSkipped: [], confirmDeleteId: null, confirmClearData: false,
         librarySearch: '', librarySubject: 'All', libraryHideDone: false }
   };
@@ -4533,10 +4533,30 @@ async function cloudBumpScore(exam, correct, answered, run) {
 
 async function cloudLeaderboard(exam) {
   if (!(await cloudReady())) return [];
-  const q = exam && exam !== 'all' ? `&exam=eq.${encodeURIComponent(exam)}` : '';
+  const all = !exam || exam === 'all';
+  const q = all ? '' : `&exam=eq.${encodeURIComponent(exam)}`;
+  let rows;
   try {
-    return await cloudCall(`/rest/v1/leaderboard?select=username,exam,correct,answered,best_run,rank_points,rank,accuracy&order=correct.desc&limit=50${q}`) || [];
+    rows = await cloudCall(`/rest/v1/leaderboard?select=username,exam,correct,answered,best_run,rank_points,rank,accuracy&order=correct.desc&limit=200${q}`) || [];
   } catch (e) { return []; }
+  if (!all) return rows.slice(0, 50);
+  // The view holds one row per person PER EXAM, so an un-filtered board listed
+  // the same person once for each exam they had touched. Across all exams the
+  // thing being ranked is the person, so their rows fold into one.
+  const by = new Map();
+  for (const r of rows) {
+    const cur = by.get(r.username);
+    if (!cur) { by.set(r.username, Object.assign({}, r)); continue; }
+    cur.correct += r.correct;
+    cur.answered += r.answered;
+    cur.best_run = Math.max(cur.best_run, r.best_run);
+    // Rank is per exam, so the one shown is the best they hold anywhere.
+    if (r.rank_points > cur.rank_points) { cur.rank_points = r.rank_points; cur.rank = r.rank; }
+  }
+  return [...by.values()]
+    .map(r => Object.assign(r, { accuracy: r.answered ? Math.round((r.correct / r.answered) * 100) : 0 }))
+    .sort((a, b) => b.correct - a.correct)
+    .slice(0, 50);
 }
 
 /* Activity. Every track() call becomes a row in user_events, and each day's
@@ -5183,7 +5203,7 @@ function enterApp() {
   refreshStreak();
   applyTheme();
   startUsageSession();
-  switchTab(state.ui.tab || 'study');
+  switchTab(state.ui.tab === 'upload' ? 'work' : (state.ui.tab || 'study'));
   maybePromptUsageShare();
 }
 function topFeatures(n) {
@@ -5516,6 +5536,9 @@ function findNextStepInAssignment(ass, afterProblemId) {
 
 /* ============================== NAV ============================== */
 function switchTab(tab) {
+  // Upload is part of Library now. A save from before the move can still be
+  // carrying 'upload' as its last tab, so send it where the thing it wants is.
+  if (tab === 'upload') tab = 'work';
   // Counted every time, including the tab you land on at launch. Only deliberate
   // navigation calls this, and leaving the landing tab out would have made Study
   // look less used than everything else purely because it is the default.
@@ -5534,7 +5557,7 @@ function render() {
   const main = document.getElementById('main');
   const tab = state.ui.tab;
   if (tab === 'feed') main.innerHTML = renderFeedTab();
-  else if (tab === 'upload') main.innerHTML = renderUploadTab();
+  else if (tab === 'versus') main.innerHTML = renderVersusTab();
   else if (tab === 'work') main.innerHTML = renderWorkTab();
   else if (tab === 'study') main.innerHTML = renderStudyTab();
   else if (tab === 'calendar') main.innerHTML = renderCalendarTab();
@@ -6088,7 +6111,7 @@ const UPLOAD_ENABLED = false;
 
 function uploadComingSoonHTML() {
   return `
-    <div class="p-4 space-y-4">
+    <div class="space-y-4">
       ${sectionRuleHTML('Upload', 'Turning a photo of your homework into practice.')}
       <div class="p-6 rounded-2xl bg-surface border border-line text-center space-y-4">
         <div class="w-16 h-16 rounded-full flex items-center justify-center mx-auto"
@@ -6118,11 +6141,14 @@ function uploadComingSoonHTML() {
     </div>`;
 }
 
-function renderUploadTab() {
+/* Upload used to be a tab of its own. It is the top of Library now: adding an
+   assignment and looking through the ones you already have are the same
+   errand, and a tab that is one dropzone was not worth a fifth of the nav. */
+function uploadSectionHTML() {
   if (!UPLOAD_ENABLED) return uploadComingSoonHTML();
-  if (state.ui.pendingUpload) return `<div class="p-4 space-y-4">${pendingUploadFormHTML()}</div>`;
+  if (state.ui.pendingUpload) return pendingUploadFormHTML();
   return `
-    <div class="p-4 space-y-4">
+    <div class="space-y-4">
       ${sectionRuleHTML('New assignment', 'Upload a photo or PDF of any assignment, or paste the problems as text.')}
 
       <div id="dropzone" data-action="open-file" class="border-2 border-dashed border-accent-500/45 hover:border-accent-500 bg-surface rounded-2xl p-8 flex flex-col items-center justify-center text-center cursor-pointer transition">
@@ -6676,6 +6702,7 @@ function renderAssignmentList() {
   const search = state.ui.librarySearch || '';
   const hideDone = !!state.ui.libraryHideDone;
   return `<div class="p-4 space-y-4">
+    ${uploadSectionHTML()}
     ${sectionRuleHTML('Library')}
     <div class="flex items-center gap-2">
       <div class="flex-1 min-w-0 flex items-center gap-2 pl-3.5 pr-2 h-11 rounded-lg bg-surface border border-line">
@@ -6930,18 +6957,20 @@ function showGoalOverlay() {
 /* ============================== TAB: STUDY ============================== */
 function renderStudyTab() {
   if (state.ui.studyDeckId) return renderStudySession();
-  // Versus and Ranks are pages rather than sheets: they are places you go and
-  // come back from, and the live race is the only part that takes the screen.
-  if (state.ui.studyView === 'versus') return renderVersusPage();
-  if (state.ui.studyView === 'ranks') return renderRanksPage();
   if (state.studyExam) return renderDeckList(state.studyExam);
   return renderExamGrid();
 }
 
-function pageBackHTML(title) {
-  return `<div class="flex items-center gap-2 mb-1">
-    <button data-action="study-view" data-view="" class="p-1.5 -ml-1.5 rounded-lg text-ink2">${icon('arrowLeft','w-4 h-4')}</button>
-    <h2 class="text-[22px] font-display font-semibold text-ink leading-none">${title}</h2>
+// The tab holds both screens behind one toggle, so Ranks is one tap from a
+// match rather than a page you have to go back out of.
+function renderVersusTab() {
+  const view = state.ui.versusView === 'ranks' ? 'ranks' : 'versus';
+  const seg = (id, label) => `<button data-action="versus-view" data-view="${id}"
+      class="flex-1 px-3 py-2 rounded-lg text-[12px] font-semibold ${
+        id === view ? 'grad-btn' : 'bg-surface border border-line text-ink2'}">${label}</button>`;
+  return `<div class="p-4 space-y-4">
+    <div class="flex gap-2">${seg('versus', 'Versus')}${seg('ranks', 'Ranks')}</div>
+    ${view === 'ranks' ? renderRanksPage() : renderVersusPage()}
   </div>`;
 }
 
@@ -6959,8 +6988,7 @@ function renderVersusPage() {
   const into = next ? pts - (RANKS.find(x => x.name === tier) || { at: 0 }).at : 0;
   const pct = next && span ? Math.min(100, Math.round((into / span) * 100)) : 100;
 
-  return `<div class="p-4 space-y-4">
-    ${pageBackHTML('Versus')}
+  return `<div class="space-y-4">
 
     <div class="p-4 rounded-2xl bg-surface border border-line space-y-3">
       <div class="flex items-center justify-between gap-3">
@@ -7000,15 +7028,6 @@ function renderVersusPage() {
 
     ${mascotSaysHTML({ right: false, eyebrow: 'How it works',
       body: `You and one other person studying for ${escapeHtml(exam)} get the same five questions. First to five right wins: twenty-five points to the winner, five for turning up. Losing never costs you anything.` })}
-
-    <button data-action="study-view" data-view="ranks" class="w-full flex items-center gap-3 p-3 rounded-xl bg-surface border border-line text-left">
-      <span class="w-9 h-9 rounded-full bg-surface2 border border-line flex items-center justify-center shrink-0" style="color:rgb(var(--c-leather-ink))">${icon('trendingUp','w-4 h-4')}</span>
-      <span class="min-w-0 flex-1">
-        <span class="block text-[13px] font-semibold text-ink">Ranks</span>
-        <span class="block text-[10.5px] text-ink2 mt-0.5">Every tier, and who is where</span>
-      </span>
-      ${icon('chevronRight','w-4 h-4 text-ink3 shrink-0')}
-    </button>
   </div>`;
 }
 
@@ -7043,8 +7062,7 @@ function renderRanksPage() {
           </span>
         </div>`).join('');
 
-  return `<div class="p-4 space-y-4">
-    ${pageBackHTML('Ranks')}
+  return `<div class="space-y-4">
 
     <div class="p-4 rounded-2xl bg-surface border border-line">
       <div class="uppercase text-ink3">The ladder</div>
@@ -7074,7 +7092,7 @@ async function loadRanks() {
   render();
   const rows = cloudOn() ? await cloudLeaderboard(leaderboardExam) : [];
   state.ui.ranksRows = rows;
-  if (state.ui.studyView === 'ranks') render();
+  if (state.ui.tab === 'versus') render();
 }
 
 async function loadVersusRecord() {
@@ -7083,7 +7101,7 @@ async function loadVersusRecord() {
   const me = (currentUser() || {}).username;
   const rows = await cloudLeaderboard(exam);
   state.ui.versusRecord = rows.find(r => r.username === me) || { rank_points: 0 };
-  if (state.ui.studyView === 'versus') render();
+  if (state.ui.tab === 'versus') render();
 }
 
 /* ============================== QUESTION GENERATOR ==========================
@@ -7459,22 +7477,6 @@ function renderExamGrid() {
     ${dailyGoalCardHTML()}
     ${dueTodayCardHTML(null)}
     ${sectionRuleHTML('Test prep', 'Pick the exam you are studying for. We’ll remember it.')}
-    <button data-action="study-view" data-view="versus" class="w-full flex items-center gap-3 p-3 rounded-xl bg-surface border border-line text-left">
-      <span class="w-9 h-9 rounded-full bg-surface2 border border-line flex items-center justify-center shrink-0" style="color:rgb(var(--c-accent-800))">${icon('flag','w-4 h-4')}</span>
-      <span class="min-w-0 flex-1">
-        <span class="block text-[13px] font-semibold text-ink">Versus</span>
-        <span class="block text-[10.5px] text-ink2 mt-0.5">Race someone to five right</span>
-      </span>
-      ${icon('chevronRight','w-4 h-4 text-ink3 shrink-0')}
-    </button>
-    <button data-action="study-view" data-view="ranks" class="w-full flex items-center gap-3 p-3 rounded-xl bg-surface border border-line text-left">
-      <span class="w-9 h-9 rounded-full bg-surface2 border border-line flex items-center justify-center shrink-0" style="color:rgb(var(--c-leather-ink))">${icon('trendingUp','w-4 h-4')}</span>
-      <span class="min-w-0 flex-1">
-        <span class="block text-[13px] font-semibold text-ink">Ranks</span>
-        <span class="block text-[10.5px] text-ink2 mt-0.5">The ladder, and who is on it</span>
-      </span>
-      ${icon('chevronRight','w-4 h-4 text-ink3 shrink-0')}
-    </button>
     <div class="grid grid-cols-2 gap-3">${cards}</div>
   </div>`;
 }
@@ -7991,7 +7993,7 @@ function versusClose() {
   state.ui.versus = null;
   document.getElementById('overlay-root').innerHTML = '';
   // Back to the lobby, with the rank refreshed if the match just changed it.
-  if (state.ui.studyView === 'versus') { render(); loadVersusRecord(); }
+  if (state.ui.tab === 'versus') { render(); loadVersusRecord(); }
 }
 
 function versusPipsHTML(n, total, filled) {
@@ -8621,12 +8623,10 @@ document.addEventListener('click', e => {
 
   else if (a === 'share-sheet') shareSheet(t.dataset.ass);
   else if (a === 'open-settings') openSettingsSheet();
-  else if (a === 'study-view') {
-    const v = t.dataset.view || null;
-    state.ui.studyView = v;
+  else if (a === 'versus-view') {
+    state.ui.versusView = t.dataset.view;
     render();
-    if (v === 'ranks') loadRanks();
-    if (v === 'versus') loadVersusRecord();
+    if (t.dataset.view === 'ranks') loadRanks(); else loadVersusRecord();
   }
   else if (a === 'versus-exam') { state.ui.versusExam = t.dataset.exam; render(); loadVersusRecord(); }
   else if (a === 'ranks-exam') { leaderboardExam = t.dataset.exam; loadRanks(); }
