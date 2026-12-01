@@ -7940,6 +7940,14 @@ async function versusPoll() {
   if (!m) return;
   v.iAmHost = m.i_am_host;
   v.theirs = m.i_am_host ? m.guest_correct : m.host_correct;
+  v.serverMine = m.i_am_host ? m.host_correct : m.guest_correct;
+  // The server moves a score one step at a time and ignores anything that
+  // arrives too fast, which is what stops a client claiming five at once. An
+  // honest run of quick answers hits that same limit, so rather than losing
+  // the step, the poll notices the gap and sends it again.
+  if (m.status === 'playing' && v.serverMine < v.mine) {
+    cloudRpc('report_progress', { p_challenge: v.id, p_correct: v.mine }).catch(() => {});
+  }
   v.them = (m.i_am_host ? m.guest_name : m.host_name) || 'Opponent';
   v.target = m.target || VERSUS_TARGET;
 
@@ -8044,7 +8052,7 @@ function renderVersus() {
     <div class="p-3 rounded-xl bg-surface border border-line space-y-2.5">
       <div class="flex items-center justify-between gap-3">
         <span class="text-[12px] font-semibold text-ink truncate">${escapeHtml(me)}</span>
-        <span class="versus-pips">${versusPipsHTML(v.mine, target, 'var(--c-accent-500)')}</span>
+        <span class="versus-pips">${versusPipsHTML(Math.min(v.mine, v.serverMine === undefined ? v.mine : Math.max(v.serverMine, v.mine - 1)), target, 'var(--c-accent-500)')}</span>
       </div>
       <div class="h-px bg-linesoft"></div>
       <div class="flex items-center justify-between gap-3">
