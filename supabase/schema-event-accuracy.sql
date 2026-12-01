@@ -18,7 +18,13 @@
 -- ranked for the prize. Nothing is taken away, which matters: a board that
 -- deletes your progress for a bad run teaches people to stop playing.
 
-create or replace view public.event_leaderboard
+-- Dropped rather than replaced: CREATE OR REPLACE VIEW cannot change the column
+-- list, and this adds `accuracy` in the middle of it. Nothing else reads this
+-- view, so dropping it costs nothing  -  but the grants go with it, which is
+-- why they are reapplied below.
+drop view if exists public.event_leaderboard;
+
+create view public.event_leaderboard
 with (security_invoker = false)
 as
 select
@@ -46,7 +52,9 @@ grant select on public.event_leaderboard to authenticated;
 
 -- Your own standing, ranked or not, so the app can tell somebody they are at
 -- 61% and need 70% rather than silently leaving them off the board.
-create or replace view public.event_me
+drop view if exists public.event_me;
+
+create view public.event_me
 with (security_invoker = false)
 as
 select
