@@ -287,6 +287,12 @@
     --c-lilac-100: 233 229 239;  --c-lilac-700:  82  69 112;
     --c-rose-100:  242 228 230;  --c-rose-700:  122  62  80;
 
+    /* Leather  -  the second accent, and the one the mascot speaks in. Ink
+       blue is the app talking; leather is him. */
+    --c-leather:      124  78  46;   /* #7C4E2E */
+    --c-leather-ink:  107  66  38;   /* #6B4226  text-safe  ~6.6:1 on paper */
+    --c-leather-tint: 241 232 221;   /* #F1E8DD */
+
     --c-good:  61 110  77;  --c-good-ink:  47  92  63;  --c-good-tint: 229 237 229;
     --c-bad:  154  62  48;  --c-bad-ink:  141  52  39;
     /* Destructive buttons need a fill solid enough to carry a label at AA. */
@@ -342,6 +348,10 @@
 
     --c-lilac-100: 44  39  54;  --c-lilac-700: 193 180 216;
     --c-rose-100:  54  36  41;  --c-rose-700:  225 177 188;
+
+    --c-leather:      201 153 110;
+    --c-leather-ink:  208 164 124;
+    --c-leather-tint:  54  42  32;
 
     --c-good: 134 177 145;  --c-good-ink: 134 177 145;  --c-good-tint: 28 42 32;
     --c-bad:  214 146 130;  --c-bad-ink:  214 146 130;
@@ -586,6 +596,36 @@
   .app-viewport button, .app-viewport [data-action] { transition: transform var(--t-fast) var(--ease), background var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
 
   /* ------------------------------------------------------------------
+     The mascot's two moments. The bust tips in the way the splash does,
+     so the same character reads as the same character.
+     ------------------------------------------------------------------ */
+  .mascot-says { animation: fadeUp var(--t-mid) var(--ease) both; }
+  .mascot-says .mascot-bust { animation: bustIn var(--t-slow) var(--ease) both; transform-origin: 50% 80%; }
+  @keyframes bustIn { 0% { opacity:0; transform: translateY(6px) rotate(-7deg); } 60% { opacity:1; transform: translateY(0) rotate(2.5deg); } 100% { transform: none; } }
+
+  .mascot-cheer {
+    position: absolute; left: 16px; right: 16px; bottom: 88px; z-index: 240;
+    display: flex; align-items: center; gap: 13px;
+    padding: 13px 15px; border-radius: var(--r-md);
+    background: rgb(var(--c-surface)); border: 1px solid rgb(var(--c-line));
+    border-left: 3px solid rgb(var(--c-leather));
+    animation: cheerIn var(--t-slow) var(--ease) both;
+    cursor: pointer;
+  }
+  .mascot-cheer .mascot-cheer-face { flex: none; animation: cheerTip var(--t-slow) var(--ease) 120ms both; transform-origin: 50% 80%; }
+  .mascot-cheer-title {
+    font-family: 'Playfair Display', Georgia, serif; font-weight: 600;
+    font-size: 17px; letter-spacing: -0.012em; color: rgb(var(--c-ink)); line-height: 1.1;
+  }
+  .mascot-cheer-sub {
+    margin-top: 3px; font-size: 11.5px; color: rgb(var(--c-ink2)); line-height: 1.35;
+  }
+  @keyframes cheerIn  { from { opacity:0; transform: translateY(14px); } to { opacity:1; transform: none; } }
+  @keyframes cheerOut { from { opacity:1; transform: none; } to { opacity:0; transform: translateY(8px); } }
+  /* He arrives, tips his hat into the wink, and straightens up. */
+  @keyframes cheerTip { 0% { transform: rotate(0deg); } 45% { transform: rotate(-6deg); } 100% { transform: rotate(0deg); } }
+
+  /* ------------------------------------------------------------------
      Progress: a filled rule. Ink blue while in flight, green once done.
      ------------------------------------------------------------------ */
   .ring-chart { transform: rotate(-90deg); }
@@ -662,6 +702,7 @@
     }
     .app-viewport button:active, .app-viewport [data-action]:active,
     .grad-btn:active, .option-btn:active, .nav-btn:active svg { transform: none !important; }
+    .mascot-cheer, .mascot-cheer .mascot-cheer-face, .mascot-says .mascot-bust { transform: none !important; }
   }
 </style>
 
@@ -819,7 +860,18 @@ function subjectChipHTML(subject, size) {
 // hat and a monocle. Same artwork as the launch splash, which carries its own
 // copy inline so it can paint before any script runs.
 // Reused at header size and blown up for empty/summary states.
-function mascotMarkHTML(cls) {
+// `mood` changes only the eye and the brow, which is all a face of this size
+// needs: 'wink' for a job well done, 'think' for a wrong answer he is about to
+// talk you through, and the plain open eye for everywhere else.
+function mascotMarkHTML(cls, mood) {
+  const eye = mood === 'wink'
+    ? `<path d="M86.5 116 Q93 123.5 99.5 116" stroke-width="5"/>`
+    : mood === 'think'
+      ? `<circle cx="95.5" cy="114" r="4.2" fill="var(--pw-line)" stroke="none"/>`
+      : `<circle cx="93" cy="118" r="4.2" fill="var(--pw-line)" stroke="none"/>`;
+  const brow = mood === 'think'
+    ? `<path d="M124.5 108 Q131 98 137.5 107" stroke-width="6"/>`
+    : `<path d="M124.5 113.5 Q131 104.5 137.5 112.5" stroke-width="6"/>`;
   return `<svg viewBox="39 18 165 197" class="${cls || 'w-7 h-7'}" aria-hidden="true" fill="none" stroke="var(--pw-line)" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round">
     <path d="M128.6 133.5 L164.6 75.8 A68 68 0 0 1 195.6 145.3 Z" fill="var(--pw-wedge)"/>
     <path d="M114 140 L181 151.8 A68 68 0 0 1 72.1 193.6 Z" fill="var(--pw-cream)"/>
@@ -829,14 +881,67 @@ function mascotMarkHTML(cls) {
       <path d="M80 28 L135 28 L135 39 L80 39 Z" fill="var(--pw-line)" stroke="none"/>
       <ellipse cx="112" cy="70" rx="46" ry="7" fill="var(--pw-line)"/>
     </g>
-    <path d="M124.5 113.5 Q131 104.5 137.5 112.5" stroke-width="6"/>
+    ${brow}
     <circle cx="93" cy="118" r="16" fill="var(--pw-glass)"/>
-    <circle cx="93" cy="118" r="4.2" fill="var(--pw-line)" stroke="none"/>
+    ${eye}
     <path d="M87 135 C 83.5 153 81 172 78 198" stroke-width="5" stroke-dasharray="0.1 9"/>
     <path d="M111 155 C102 155 96 150.5 90.5 146.5 C85.5 143 80 145.5 81.5 152" stroke-width="11"/>
     <path d="M111 155 C120 155 126 150.5 131.5 146.5 C136.5 143 142 145.5 140.5 152" stroke-width="11"/>
   </svg>`;
 }
+/* ============================== THE MASCOT SPEAKS ==============================
+   Two moments, and deliberately only two. He turns up when you get something
+   wrong, to say why, and he turns up when you have strung five right together.
+   Anywhere else he would be a mascot interrupting, which is the thing every
+   study app gets wrong. */
+
+// The panel under a checked answer. On a wrong one he is the one explaining,
+// which is the whole point: being told why by somebody rather than by a box.
+function mascotSaysHTML(opts) {
+  const right = !!opts.right;
+  const accent = right ? 'var(--c-good-ink)' : 'var(--c-leather-ink)';
+  return `
+    <div class="mascot-says flex gap-3 p-3 rounded-xl" style="border-left:2px solid rgb(${accent});background:rgb(var(--c-surface2))">
+      <div class="mascot-bust shrink-0">${mascotMarkHTML('w-9 h-9', right ? 'wink' : 'think')}</div>
+      <div class="min-w-0 flex-1 space-y-1">
+        <div class="uppercase" style="color:rgb(${accent})">${opts.eyebrow}</div>
+        <div class="text-[11.5px] text-ink2 math leading-relaxed">${opts.body}</div>
+      </div>
+    </div>`;
+}
+
+/* Five right in a row is the first moment worth marking: long enough to mean
+   something, short enough to reach in one sitting. He says it once per
+   milestone and gets out of the way  -  no confetti, no blocking modal. */
+const RUN_LINES = {
+  5:  ['Five in a row.', 'Whatever you just did, do that again.'],
+  10: ['Ten straight.', 'This is the bit where it starts sticking.'],
+  15: ['Fifteen.', 'Genuinely, that is a good run.'],
+  20: ['Twenty in a row.', 'I am adjusting my monocle.'],
+};
+function mascotCheer(n) {
+  const [title, sub] = RUN_LINES[n] || [`${n} in a row.`, 'Still going.'];
+  const host = document.getElementById('app-viewport');
+  if (!host) return;
+  host.querySelectorAll('.mascot-cheer').forEach(el => el.remove());
+  const el = document.createElement('div');
+  el.className = 'mascot-cheer';
+  el.innerHTML = `
+    <div class="mascot-cheer-face">${mascotMarkHTML('w-11 h-11', 'wink')}</div>
+    <div class="min-w-0">
+      <div class="mascot-cheer-title">${title}</div>
+      <div class="mascot-cheer-sub">${sub}</div>
+    </div>`;
+  host.appendChild(el);
+  haptic(14);
+  const close = () => {
+    el.style.animation = 'cheerOut var(--t-mid) var(--ease) both';
+    setTimeout(() => el.remove(), 280);
+  };
+  el.addEventListener('pointerdown', close);
+  setTimeout(close, 2800);
+}
+
 function mascotBadgeHTML(dim, markCls) {
   return `<div class="${dim || 'w-14 h-14'} rounded-full bg-surface2 flex items-center justify-center mx-auto" style="border:1px solid rgb(var(--c-linesoft))">${mascotMarkHTML(markCls || 'w-10 h-10')}</div>`;
 }
@@ -4214,7 +4319,7 @@ function freshState() {
   themeChosen: false,// true once the user picks a mode in Settings themselves
   ui: { tab: 'study', workView: 'list', workAssignmentId: null, workPlayer: null,
         studyDeckId: null, studyCardIndex: 0, studySession: null, studyQueue: null, studyMeta: null,
-        studyResults: [], studyEnded: false,
+        studyResults: [], studyEnded: false, studyRun: 0,
         draftText: '', draftAnswers: {}, pendingUpload: null, feedFocusKey: null, feedScope: 'mix', feedSkipped: [], confirmDeleteId: null, confirmClearData: false,
         librarySearch: '', librarySubject: 'All', libraryHideDone: false }
   };
@@ -5374,10 +5479,11 @@ function studyCardHTML(deck, card, badgeText, sessionNav, slot) {
             </button>`;
         }).join('')}
       </div>
-      ${showResult ? `<div class="p-3 rounded-xl bg-bg border border-line text-[11.5px] text-ink2 space-y-1">
-        <div class="font-bold text-ink flex items-center gap-1.5">${icon('info','w-3.5 h-3.5 text-accent-500')} Explanation</div>
-        <div class="math">${card.explain}</div>
-      </div>` : ''}
+      ${showResult ? mascotSaysHTML({
+        right: sel.index === card.correctIndex,
+        eyebrow: sel.index === card.correctIndex ? 'That is the one' : 'Why that is not it',
+        body: card.explain,
+      }) : ''}
       <div class="flex items-center justify-between pt-1">
         <span></span>
         ${!showResult
@@ -7752,9 +7858,15 @@ document.addEventListener('click', e => {
     if (sel.checked) return;
     sel.checked = true;
     const card = queuedCard(t.dataset.deck, t.dataset.card, skill) || getDeck(t.dataset.deck)?.cards?.find(c => c.id === skill);
-    haptic(sel.index === card?.correctIndex ? 14 : [10, 40, 10]);
+    const right = sel.index === card?.correctIndex;
+    haptic(right ? 14 : [10, 40, 10]);
+    // The run is the current sitting's, not an all-time stat: it resets on a
+    // wrong answer and is never saved, so it cannot be ground out across days.
+    state.ui.studyRun = right ? (state.ui.studyRun || 0) + 1 : 0;
+    const milestone = right && state.ui.studyRun % 5 === 0 ? state.ui.studyRun : 0;
     completeStudyCard(t.dataset.deck, skill, sel.index, t.dataset.card);
     render();
+    if (milestone) mascotCheer(milestone);
   }
   else if (a === 'study-session-next') { state.ui.studyCardIndex++; render(); }
   else if (a === 'study-free-done') {
