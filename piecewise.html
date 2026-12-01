@@ -27,9 +27,9 @@
      script never runs; the script below only adds tap-to-skip and cleanup.
      ======================================================================== */
   :root {
-    --pw-sheet: radial-gradient(120% 90% at 50% -10%, #F7F0E2 0%, #E6DAC6 70%);
-    --pw-ink:  #2F2F2F;
-    --pw-ink3: #62625F;
+    --pw-sheet: radial-gradient(120% 90% at 50% -10%, #EFEADC 0%, #DED6C2 70%);
+    --pw-ink:  #1A1713;
+    --pw-ink3: #6B655C;
     /* The emblem keeps one palette in both themes, the way an app icon does  -
        only the sheet behind it follows light and dark. */
     --pw-line:  #3E5571;   /* outline navy */
@@ -40,9 +40,9 @@
     --pw-glass: #E6EDF5;   /* monocle lens */
   }
   :root[data-theme="dark"] {
-    --pw-sheet: radial-gradient(120% 90% at 50% -10%, #212123 0%, #141416 70%);
-    --pw-ink:  #F2F1EC;
-    --pw-ink3: #96948F;
+    --pw-sheet: radial-gradient(120% 90% at 50% -10%, #201E1B 0%, #121110 70%);
+    --pw-ink:  #F0ECE3;
+    --pw-ink3: #969083;
   }
 
   .pw-splash {
@@ -60,9 +60,14 @@
   /* The lifted slice drops home first  -  pieces coming together is the name. */
   .pw-wedge { animation: pwWedgeIn .66s cubic-bezier(.22,.9,.3,1.12) .12s both; }
   .pw-word  { text-align: center; animation: pwWordIn .5s cubic-bezier(.4,0,.2,1) .34s both; }
-  .pw-title { font-size: 26px; font-weight: 800; letter-spacing: -0.03em; line-height: 1; color: var(--pw-ink); }
-  .pw-tag   { margin-top: 8px; font-size: 9.5px; font-weight: 500; text-transform: uppercase;
-              letter-spacing: 0.2em; color: var(--pw-ink3); }
+  /* Set in the serif, like the app's headings. It falls back to Georgia for the
+     first frames, since the splash paints before the webfont is in  -  which is
+     a serif swapping for a serif, not a jump. */
+  .pw-title { font-family: 'Playfair Display', Georgia, 'Times New Roman', serif;
+              font-size: 31px; font-weight: 600; letter-spacing: -0.015em; line-height: 1; color: var(--pw-ink); }
+  .pw-tag   { margin-top: 10px; font-family: 'IBM Plex Mono', ui-monospace, monospace;
+              font-size: 8.5px; font-weight: 500; text-transform: uppercase;
+              letter-spacing: 0.18em; color: var(--pw-ink3); }
 
   /* The wink: the lens eye shuts and springs back open, and he tips his head
      into it a touch so it reads as a wink rather than a blink. */
@@ -191,7 +196,7 @@
 <meta name="apple-mobile-web-app-title" content="Piecewise">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@1,500;1,600&family=Inter:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,500;0,600;0,700;1,500;1,600&family=Inter:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
 <script src="https://cdn.tailwindcss.com/3.4.17"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script>
@@ -233,106 +238,118 @@
 
 <style>
   /* ========================================================================
-     PIECEWISE THEME  -  "Clean. Calm. Focused."
-     One pastel palette, declared once as RGB channels so every Tailwind
-     colour, every inline style and the dark variant all read from it.
+     PIECEWISE THEME  -  editorial. Printed-page discipline: paper rather than
+     floating cards, rules rather than shadows, a serif for anything that
+     carries a thought and a monospace for anything that carries a number.
+     Declared once as RGB channels so every Tailwind colour, every inline
+     style and the dark variant all read from it.
      ======================================================================== */
   :root {
-    /* Core palette  -  warm cream page, warm-white cards. Plain white cards on a
-       cream page keep their edge without a hard border doing the work. */
-    --c-bg:        242 234 220;   /* #F2EADC  page, cream */
-    --c-surface:   250 244 233;   /* #FAF4E9  cards  -  a lighter cream, never white */
-    /* Secondary surfaces and every edge carry the blue, so the cream reads as a
-       warm page with blue furniture on it rather than a neutral sheet. */
-    --c-surface2:  228 237 247;   /* #E4EDF7  insets, tracks */
-    --c-line:      198 215 232;   /* #C6D7E8  borders */
-    --c-linesoft:  219 231 243;   /* #DBE7F3  hairline dividers */
-    /* The grey ramp is set as light as WCAG AA allows rather than by eye  -  the
-       reference's airy #9A9A9A lands at ~2.7:1 on this background, which is a
-       lot of this app's text (dates, counts, captions) sitting under the line. */
-    --c-ink:        47  47  47;   /* #2F2F2F  primary text   ~13.1:1 */
-    --c-ink2:       88  88  86;   /* #585856  secondary text  ~6.8:1 */
-    --c-ink3:       98  98  95;   /* #62625F  tertiary text   ~5.0:1 on insets */
+    /* Core palette  -  warm paper. Cards are the same stock as the page, a
+       shade lighter and edged with a hairline; nothing floats. */
+    --c-bg:        247 244 237;   /* #F7F4ED  page, paper */
+    --c-surface:   252 250 244;   /* #FCFAF4  cards  -  a shade off the page */
+    /* Insets, tracks and wells stay in the paper family so a filled bar is the
+       only strong mark on the sheet. */
+    --c-surface2:  239 235 224;   /* #EFEBE0  insets, tracks */
+    --c-line:      214 207 190;   /* #D6CFBE  borders  -  a drawn rule */
+    --c-linesoft:  227 221 206;   /* #E3DDCE  hairline dividers */
+    /* Ink is warm and near-black: on paper this is the contrast that makes a
+       serif look set rather than rendered. */
+    --c-ink:        26  23  19;   /* #1A1713  primary text   ~15.6:1 */
+    --c-ink2:       85  80  74;   /* #55504A  secondary text  ~7.6:1 */
+    --c-ink3:      107 101  92;   /* #6B655C  tertiary text   ~5.3:1 */
 
-    /* Primary  -  baby blue. Buttons, progress and selected states. */
-    --c-accent-50:  234 242 250;
-    --c-accent-100: 213 230 245;
-    --c-accent-400: 187 215 239;
-    --c-accent-500: 168 203 232;  /* #A8CBE8 */
-    --c-accent-600: 139 181 219;
-    --c-accent-700: 107 153 196;
-    --c-accent-800:  63 106 150;  /* #3F6A96  text-safe blue */
-    --c-on-accent:   27  51  72;  /* #1B3348  labels sitting on the pastel fill */
+    /* Primary  -  ink blue. One accent, used as a solid, not a pastel wash:
+       filled buttons and filled progress, paper-coloured label on top. */
+    --c-accent-50:  247 244 237;  /* chrome matches the page: rules separate it */
+    --c-accent-100: 226 232 240;  /* #E2E8F0  selected row */
+    --c-accent-400:  47  80 117;  /* #2F5075  button hover, a shade up */
+    --c-accent-500:  31  58  95;  /* #1F3A5F  the accent itself */
+    --c-accent-600:  22  41  66;  /* #162942  pressed */
+    --c-accent-700:  31  58  95;
+    --c-accent-800:  31  58  95;  /* #1F3A5F  text-safe  ~10.3:1 on paper */
+    --c-on-accent:  252 250 244;  /* paper sitting on the solid blue */
 
-    /* Secondary  -  sky. Progress bars and highlights. */
-    --c-sky-100: 226 237 248;
-    --c-sky-500: 175 200 232;     /* #AFC8E8 */
-    --c-sky-600: 143 176 216;
-    --c-sky-700:  74 107 143;     /* #4A6B8F  text-safe sky */
+    /* Secondary  -  a muted slate, for second-rank marks. */
+    --c-sky-100: 226 232 240;
+    --c-sky-500:  90 118 146;
+    --c-sky-600:  69  95 122;
+    --c-sky-700:  58  82 107;     /* #3A526B  text-safe */
 
-    /* Accent  -  peach. Tags and highlights. */
-    --c-peach-100: 253 238 227;
-    --c-peach-500: 246 215 193;   /* #F6D7C1 */
-    --c-peach-600: 232 184 148;
-    --c-peach-700: 135  96  60;   /* #87603C  text-safe peach */
+    /* Accent  -  ochre. The one warm mark: streaks and highlights. */
+    --c-peach-100: 242 232 212;
+    --c-peach-500: 180 136  55;
+    --c-peach-600: 154 115  44;
+    --c-peach-700: 122  88  30;   /* #7A581E  text-safe  ~5.9:1 */
 
-    /* Subject tints  -  the 700s are the text-safe shade of each 100 */
-    --c-lilac-100: 237 231 245;  --c-lilac-700:  95  81 128;
-    --c-rose-100:  250 230 236;  --c-rose-700:  138  78 100;
+    /* Subject tints  -  held back to near-paper; the 700s carry the text */
+    --c-lilac-100: 233 229 239;  --c-lilac-700:  82  69 112;
+    --c-rose-100:  242 228 230;  --c-rose-700:  122  62  80;
 
-    --c-good: 127 169 143;  --c-good-ink:  72 112  86;  --c-good-tint: 231 241 234;
-    --c-bad:  208 140 127;  --c-bad-ink:  160  79  66;
+    --c-good:  61 110  77;  --c-good-ink:  47  92  63;  --c-good-tint: 229 237 229;
+    --c-bad:  154  62  48;  --c-bad-ink:  141  52  39;
     /* Destructive buttons need a fill solid enough to carry a label at AA. */
-    --c-danger: 176 89 74;  --c-danger-on: 255 255 255;
+    --c-danger: 141 52 39;  --c-danger-on: 252 250 244;
 
-    /* Elevation  -  low, wide and soft. Nothing in this app should look heavy. */
-    --shadow-card: 0 1px 2px rgb(47 47 47 / 0.04), 0 10px 24px -16px rgb(47 47 47 / 0.16);
-    --shadow-lift: 0 1px 2px rgb(47 47 47 / 0.06), 0 18px 36px -22px rgb(47 47 47 / 0.26);
-    --stage-grad: radial-gradient(120% 90% at 50% -10%, #F7F0E2 0%, #E6DAC6 70%);
+    /* Elevation  -  there is none. Paper does not float; rules do the work.
+       The one exception is the device frame on a desktop window. */
+    --shadow-card: none;
+    --shadow-lift: 0 1px 2px rgb(26 23 19 / 0.06), 0 24px 48px -28px rgb(26 23 19 / 0.4);
+    --stage-grad: radial-gradient(120% 90% at 50% -10%, #EFEADC 0%, #DED6C2 70%);
+
+    /* Shape  -  a drawn corner, not a pill. */
+    --r-lg: 4px; --r-md: 3px; --r-sm: 2px;
+    /* Motion  -  one curve and three durations, so everything moves alike. */
+    --ease: cubic-bezier(.22, .61, .36, 1);
+    --t-fast: .14s; --t-mid: .26s; --t-slow: .42s;
 
     color-scheme: light;
   }
 
-  /* Dark mode  -  the same pastels, floated on near-black instead of paper. */
+  /* Dark mode  -  the same printed page, read at night: warm charcoal stock,
+     ink turned to chalk, the rules still doing the dividing. */
   :root[data-theme="dark"] {
-    --c-bg:         26  26  28;
-    --c-surface:    36  36  38;
-    --c-surface2:   45  45  48;
-    --c-line:       56  56  60;
-    --c-linesoft:   44  44  47;
-    --c-ink:       242 241 236;
-    --c-ink2:      175 174 169;
-    --c-ink3:      150 148 143;
+    --c-bg:         23  22  20;   /* #171614 */
+    --c-surface:    30  29  26;   /* #1E1D1A */
+    --c-surface2:   40  38  34;   /* #282622 */
+    --c-line:       62  59  53;   /* #3E3B35 */
+    --c-linesoft:   50  47  42;   /* #322F2A */
+    --c-ink:       240 236 227;
+    --c-ink2:      178 172 161;
+    --c-ink3:      150 144 133;
 
-    --c-accent-50:  26  38  50;
-    --c-accent-100: 36  54  72;
-    --c-accent-400: 168 203 232;
-    --c-accent-500: 168 203 232;
-    --c-accent-600: 187 215 239;
-    --c-accent-700: 187 215 239;
-    --c-accent-800: 187 215 239;
-    --c-on-accent:  27  51  72;
+    /* On charcoal the ink blue would vanish, so the accent lifts to a pale
+       slate and the label on it goes back to near-black. */
+    --c-accent-50:  23  22  20;   /* chrome matches the page here too */
+    --c-accent-100: 42  50  60;
+    --c-accent-400: 173 194 214;
+    --c-accent-500: 157 181 205;
+    --c-accent-600: 186 203 219;
+    --c-accent-700: 173 194 214;
+    --c-accent-800: 173 194 214;
+    --c-on-accent:  20  28  38;
 
-    --c-sky-100:  34  48  61;
-    --c-sky-500: 175 200 232;
-    --c-sky-600: 196 216 240;
-    --c-sky-700: 175 200 232;
+    --c-sky-100:  38  46  55;
+    --c-sky-500: 150 173 196;
+    --c-sky-600: 176 195 214;
+    --c-sky-700: 161 183 205;
 
-    --c-peach-100: 58  47  38;
-    --c-peach-500: 246 215 193;
-    --c-peach-600: 246 215 193;
-    --c-peach-700: 246 215 193;
+    --c-peach-100: 56  44  26;
+    --c-peach-500: 212 170  92;
+    --c-peach-600: 223 185 115;
+    --c-peach-700: 221 180 106;
 
-    --c-lilac-100: 45  40  56;  --c-lilac-700: 198 184 223;
-    --c-rose-100:  56  38  44;  --c-rose-700:  232 185 200;
+    --c-lilac-100: 44  39  54;  --c-lilac-700: 193 180 216;
+    --c-rose-100:  54  36  41;  --c-rose-700:  225 177 188;
 
-    --c-good: 143 191 159;  --c-good-ink: 143 191 159;  --c-good-tint: 30 44 36;
-    --c-bad:  224 156 143;  --c-bad-ink:  224 156 143;
-    --c-danger: 224 156 143;  --c-danger-on: 42 20 16;
+    --c-good: 134 177 145;  --c-good-ink: 134 177 145;  --c-good-tint: 28 42 32;
+    --c-bad:  214 146 130;  --c-bad-ink:  214 146 130;
+    --c-danger: 214 146 130;  --c-danger-on: 38 20 16;
 
-    --shadow-card: 0 1px 2px rgb(0 0 0 / 0.3), 0 10px 24px -16px rgb(0 0 0 / 0.6);
-    --shadow-lift: 0 1px 2px rgb(0 0 0 / 0.35), 0 18px 36px -22px rgb(0 0 0 / 0.75);
-    --stage-grad: radial-gradient(120% 90% at 50% -10%, #212123 0%, #141416 70%);
+    --shadow-card: none;
+    --shadow-lift: 0 1px 2px rgb(0 0 0 / 0.4), 0 24px 48px -28px rgb(0 0 0 / 0.8);
+    --stage-grad: radial-gradient(120% 90% at 50% -10%, #201E1B 0%, #121110 70%);
 
     color-scheme: dark;
   }
@@ -375,28 +392,32 @@
     .stage { padding: 24px; }
     .app-viewport {
       height: min(94dvh, 900px);
-      border-radius: 32px;
+      border-radius: 6px;
       border: 1px solid rgb(var(--c-line));
       box-shadow: var(--shadow-lift);
     }
   }
 
   /* ------------------------------------------------------------------
-     Shape: one generous radius scale, applied app-wide without having to
-     touch every element's classes.
+     Shape: a drawn corner. Four radius steps collapse to almost nothing,
+     app-wide, without having to touch every element's classes.
      ------------------------------------------------------------------ */
-  .app-viewport [class*="rounded-2xl"]:not([class*="grad-btn"]) { border-radius: 22px !important; }
-  .app-viewport [class*="rounded-xl"]:not([class*="rounded-2xl"]):not([class*="grad-btn"]) { border-radius: 18px !important; }
-  .app-viewport [class*="rounded-lg"]:not([class*="rounded-xl"]):not([class*="rounded-2xl"]):not([class*="grad-btn"]) { border-radius: 14px !important; }
-  .app-viewport [class*="rounded-md"]:not([class*="grad-btn"]) { border-radius: 10px !important; }
+  .app-viewport [class*="rounded-2xl"]:not([class*="grad-btn"]) { border-radius: var(--r-lg) !important; }
+  .app-viewport [class*="rounded-xl"]:not([class*="rounded-2xl"]):not([class*="grad-btn"]) { border-radius: var(--r-md) !important; }
+  .app-viewport [class*="rounded-lg"]:not([class*="rounded-xl"]):not([class*="rounded-2xl"]):not([class*="grad-btn"]) { border-radius: var(--r-md) !important; }
+  .app-viewport [class*="rounded-md"]:not([class*="grad-btn"]) { border-radius: var(--r-sm) !important; }
+  /* Things that are genuinely round stay round: avatars, step nodes, the
+     day dots, anything the markup asks for as a full circle. */
+  .app-viewport [class*="rounded-full"] { border-radius: 999px !important; }
 
   /* ------------------------------------------------------------------
-     Surfaces: white cards floating on warm off-white, hairline border,
-     a shadow you feel rather than see.
+     Surfaces: paper on paper. A card is the same stock as the page, one
+     shade lighter, edged with a hairline. Nothing casts a shadow.
      ------------------------------------------------------------------ */
   .app-viewport [class*="bg-surface"]:not([class*="bg-surface2"]) {
     background: rgb(var(--c-surface)) !important;
-    box-shadow: var(--shadow-card);
+    box-shadow: none;
+    border: 1px solid rgb(var(--c-linesoft));
   }
   .app-viewport [class*="bg-surface2"] {
     background: rgb(var(--c-surface2)) !important;
@@ -404,18 +425,17 @@
   }
   /* `bg-bg` does double duty: the page itself, and insets and form fields sitting
      inside a card. Only the inset use carries a radius and a border, so route
-     those onto the blue secondary surface and leave the page alone. */
+     those onto the paper inset and leave the page alone. */
   .app-viewport [class*="bg-bg"][class*="rounded-"][class*="border"]:not(.option-btn) {
     background: rgb(var(--c-surface2)) !important;
   }
-  /* Borders sit a shade softer than the palette's divider grey so cards
-     read as edges of paper, not boxes drawn on it. */
+  /* A rule is a rule: on paper the divider is the structure, so it reads at
+     full strength rather than the apologetic tint a floating card needed. */
   .app-viewport [class*="border-line"] { border-color: rgb(var(--c-linesoft)) !important; }
-  .app-viewport .bg-line, .app-viewport .h-px.bg-line { background: rgb(var(--c-linesoft)) !important; }
+  .app-viewport .bg-line, .app-viewport .h-px.bg-line { background: rgb(var(--c-line)) !important; }
 
-  /* Pastels are fills, not text colours  -  sage on white is only ~1.9:1.
-     Where they carry text, swap in the deeper shade of the same hue so it
-     clears WCAG AA; fills and borders keep the soft pastel. */
+  /* Pastels are fills, not text colours. Where a tint carries text, swap in the
+     deeper shade of the same hue so it clears WCAG AA. */
   .app-viewport [class*="text-accent-"] { color: rgb(var(--c-accent-800)) !important; }
   .app-viewport [class*="text-good"] { color: rgb(var(--c-good-ink)) !important; }
   .app-viewport [class*="text-bad"] { color: rgb(var(--c-bad-ink)) !important; }
@@ -424,117 +444,193 @@
   header.app-header { padding-top: calc(14px + env(safe-area-inset-top, 0px)); }
   nav.app-nav { padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px)); }
 
-  /* Top and bottom chrome sit on the pale blue, which frames the cream content
-     and keeps the accent present on every screen rather than only where a
-     button happens to be. */
+  /* Chrome is the same sheet as the content. What separates it is a rule at
+     the masthead and a rule above the nav  -  the way a page is ruled off,
+     not a tinted band laid over it. */
   header.app-header .bg-bg,
-  nav.app-nav { background: rgb(var(--c-accent-50)) !important; }
+  nav.app-nav { background: rgb(var(--c-bg)) !important; }
+  header.app-header { border-bottom: 1.5px solid rgb(var(--c-ink)); }
+  header.app-header .h-px.bg-line { display: none; }
+  nav.app-nav { border-top: 1.5px solid rgb(var(--c-ink)) !important; }
 
   /* ------------------------------------------------------------------
-     Type: calm and roomy. The reference has no uppercase tracking and no
-     monospace  -  eyebrow labels are simply small, sentence-case greys.
+     Type: three voices. A serif for anything that carries a thought, a
+     monospace for anything that carries a number or labels a field, and
+     Inter for the running text in between.
      ------------------------------------------------------------------ */
   .app-viewport .uppercase {
-    text-transform: none !important;
-    letter-spacing: -0.004em !important;
-    font-size: 11px !important;
-    font-weight: 600 !important;
+    font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace !important;
+    text-transform: uppercase !important;
+    letter-spacing: 0.14em !important;
+    font-size: 9px !important;
+    font-weight: 500 !important;
   }
   .app-viewport .font-mono {
-    font-family: 'Inter', ui-sans-serif, system-ui, sans-serif !important;
+    font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace !important;
     font-variant-numeric: tabular-nums;
     letter-spacing: -0.01em;
   }
-  /* Screen titles read lighter and larger than stock Tailwind bold. */
-  .app-viewport h2[class*="text-[22px]"] { font-size: 25px !important; font-weight: 600 !important; letter-spacing: -0.028em; }
-  .app-viewport h2[class*="text-[17px]"] { font-size: 18px !important; font-weight: 600 !important; letter-spacing: -0.022em; }
-  header.app-header h1 { font-size: 20px !important; font-weight: 600 !important; letter-spacing: -0.026em; }
-  header.app-header h1 + p { font-size: 11px !important; color: rgb(var(--c-ink3)); }
+  /* Headings are set, not styled: Playfair upright, tight, and large enough
+     that the serif reads as a decision. */
+  .app-viewport h1, .app-viewport h2, .app-viewport h3,
+  .app-viewport .font-display {
+    font-family: 'Playfair Display', Georgia, 'Times New Roman', serif !important;
+    font-weight: 600 !important;
+    letter-spacing: -0.012em !important;
+    /* Playfair's default figures are oldstyle, so a 0 sits x-height and reads
+       as a lowercase o. Headings count things; they need full-height digits. */
+    font-variant-numeric: lining-nums;
+    font-feature-settings: 'lnum' 1;
+  }
+  .app-viewport h2[class*="text-[22px]"] { font-size: 26px !important; }
+  .app-viewport h2[class*="text-[17px]"] { font-size: 19px !important; }
+  .app-viewport h3 { letter-spacing: -0.008em !important; }
+  header.app-header h1 { font-size: 23px !important; font-weight: 600 !important; letter-spacing: -0.015em; }
+  header.app-header h1 + p {
+    font-family: 'IBM Plex Mono', ui-monospace, monospace !important;
+    font-size: 8.5px !important; letter-spacing: 0.16em !important; color: rgb(var(--c-ink3));
+  }
+  /* The one number per screen that matters is set in the serif, big. */
+  .app-viewport .figure {
+    font-family: 'Playfair Display', Georgia, serif; font-weight: 700;
+    letter-spacing: -0.03em; font-variant-numeric: lining-nums;
+  }
 
-  .math { font-family: 'Playfair Display', Georgia, 'Times New Roman', serif; font-style: italic; letter-spacing: 0.01em; }
+  /* Maths is already set in the serif; it just needs full-height digits, since
+     Playfair's oldstyle figures drop a 5 below the baseline mid-expression. */
+  .math { font-family: 'Playfair Display', Georgia, 'Times New Roman', serif; font-style: italic; letter-spacing: 0.01em;
+          font-variant-numeric: lining-nums; font-feature-settings: 'lnum' 1; }
   .math sup, .math sub { font-style: italic; }
   .frac { display: inline-flex; flex-direction: column; vertical-align: middle; text-align: center; margin: 0 2px; font-size: 0.82em; line-height: 1; }
   .frac .num { padding: 0 2px 2px; border-bottom: 1.3px solid currentColor; }
   .frac .den { padding: 2px 2px 0; }
 
   /* ------------------------------------------------------------------
-     Buttons: soft baby-blue pill. Text stays deep ink  -  white on #A8CBE8 is
-     ~1.7:1, so the pastel carries the fill and the ink carries the label.
+     Buttons: a solid block of ink blue with a paper label. Square, not a
+     pill  -  a stamped button rather than a soft one.
      ------------------------------------------------------------------ */
-  .app-viewport [class*="grad-btn"] { border-radius: 999px !important; }
+  .app-viewport [class*="grad-btn"] { border-radius: var(--r-md) !important; }
   .grad-btn {
     background: rgb(var(--c-accent-500)); color: rgb(var(--c-on-accent)); border-color: transparent !important;
-    font-weight: 600 !important; letter-spacing: -0.006em;
-    box-shadow: 0 1px 2px rgb(47 47 47 / 0.08), 0 8px 18px -10px rgb(103 136 122 / 0.5);
-    transition: transform .1s cubic-bezier(.2,.8,.2,1), background .15s ease, box-shadow .15s ease;
+    font-weight: 600 !important; letter-spacing: 0.002em;
+    box-shadow: none;
+    transition: transform var(--t-fast) var(--ease), background var(--t-fast) var(--ease), filter var(--t-fast) var(--ease);
   }
   .grad-btn:hover { background: rgb(var(--c-accent-400)); }
-  .grad-btn:active { transform: scale(.97); background: rgb(var(--c-accent-600)); box-shadow: inset 0 1px 2px rgb(47 47 47 / 0.18); }
+  .grad-btn:active { transform: scale(.975); background: rgb(var(--c-accent-600)); }
   .grad-text { color: rgb(var(--c-ink)); }
   .grad-ring { background: rgb(var(--c-accent-500)); }
 
-  /* Answer rows sit on the blue at rest, so picking one deepens a colour that is
-     already there instead of introducing one. */
-  .option-btn { background: rgb(var(--c-accent-50)) !important; transition: border-color .15s ease, background .15s ease, transform .1s ease; }
-  .option-btn .bubble { background: rgb(var(--c-surface)); border-color: rgb(var(--c-accent-400)) !important; }
+  /* Answer rows are ruled boxes on the page. Picking one fills it; the rule
+     thickens rather than a new colour arriving. */
+  .option-btn {
+    background: rgb(var(--c-surface)) !important;
+    transition: border-color var(--t-fast) var(--ease), background var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);
+  }
+  .option-btn .bubble { background: rgb(var(--c-bg)); border-color: rgb(var(--c-line)) !important; transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
   .option-btn:hover { border-color: rgb(var(--c-accent-500)); }
-  .option-btn:active { transform: scale(.99); }
+  .option-btn:active { transform: scale(.988); }
   .option-btn.selected { background: rgb(var(--c-accent-100)) !important; border-color: rgb(var(--c-accent-500)) !important; }
   .option-btn.selected .bubble { background: rgb(var(--c-accent-500)) !important; color:rgb(var(--c-on-accent)) !important; border-color: rgb(var(--c-accent-500)) !important; }
-  .option-btn.correct { background: rgb(var(--c-good-tint)) !important; border-color: rgb(var(--c-good)) !important; }
-  .option-btn.correct .bubble { background: rgb(var(--c-good)) !important; color:#1F2E24 !important; border-color: rgb(var(--c-good)) !important; }
-  .option-btn.wrong { background: rgb(var(--c-bad) / 0.12) !important; border-color: rgb(var(--c-bad)) !important; animation: shake .32s; }
-  .option-btn.wrong .bubble { background: rgb(var(--c-bad)) !important; color:#3A1C16 !important; border-color: rgb(var(--c-bad)) !important; }
+  .option-btn.correct { background: rgb(var(--c-good-tint)) !important; border-color: rgb(var(--c-good)) !important; animation: settle var(--t-slow) var(--ease); }
+  .option-btn.correct .bubble { background: rgb(var(--c-good)) !important; color:#F4F7F4 !important; border-color: rgb(var(--c-good)) !important; }
+  .option-btn.wrong { background: rgb(var(--c-bad) / 0.1) !important; border-color: rgb(var(--c-bad)) !important; animation: shake .32s; }
+  .option-btn.wrong .bubble { background: rgb(var(--c-bad)) !important; color:#FBF2EF !important; border-color: rgb(var(--c-bad)) !important; }
   @keyframes shake { 0%,100%{transform:translateX(0)} 25%{transform:translateX(-4px)} 75%{transform:translateX(4px)} }
+  /* A right answer settles into place rather than bouncing. */
+  @keyframes settle { 0%{transform:scale(1)} 32%{transform:scale(1.012)} 100%{transform:scale(1)} }
 
-  @keyframes fadeUp { from { opacity:0; transform: translateY(4px); } to { opacity:1; transform: translateY(0); } }
-  .enter { animation: fadeUp .18s ease-out; }
-  @keyframes popIn { from { opacity:0; transform: scale(.98); } to { opacity:1; transform: scale(1); } }
-  .pop { animation: popIn .2s cubic-bezier(.16,1,.3,1); }
+  /* ==================================================================
+     MOTION
+     One curve, three durations. Everything here is a short, specific
+     reaction to something the reader did  -  nothing loops, nothing
+     decorates, and all of it is off under prefers-reduced-motion.
+     ================================================================== */
+  @keyframes fadeUp   { from { opacity:0; transform: translateY(6px); } to { opacity:1; transform: none; } }
+  @keyframes popIn    { from { opacity:0; transform: scale(.98); }     to { opacity:1; transform: none; } }
+  @keyframes riseIn   { from { opacity:0; transform: translateY(10px); } to { opacity:1; transform: none; } }
+  @keyframes sheetUp  { from { opacity:0; transform: translateY(16px); } to { opacity:1; transform: none; } }
+  @keyframes inkIn    { from { opacity:0; } to { opacity:1; } }
+  @keyframes ruleIn   { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+
+  @keyframes toastIn  { from { opacity:0; transform: translate(-50%, 10px); } to { opacity:1; transform: translate(-50%, 0); } }
+  @keyframes toastOut { from { opacity:1; transform: translate(-50%, 0); }  to { opacity:0; transform: translate(-50%, 6px); } }
+
+  .enter { animation: fadeUp var(--t-mid) var(--ease) both; }
+  .pop   { animation: popIn var(--t-mid) var(--ease) both; }
+
+  /* Screen change: the sheet is replaced, so its blocks come up in order
+     rather than all at once. stageIn() marks each block and stamps its --i. */
+  .stage-item { animation: riseIn var(--t-mid) var(--ease) both; animation-delay: calc(var(--i, 0) * 38ms); }
+
+  /* The week's days fill in left to right, the way you'd read them. */
+  .streak-days > * { animation: popIn var(--t-mid) var(--ease) both; }
+  .streak-days > *:nth-child(1) { animation-delay: 60ms; }
+  .streak-days > *:nth-child(2) { animation-delay: 105ms; }
+  .streak-days > *:nth-child(3) { animation-delay: 150ms; }
+  .streak-days > *:nth-child(4) { animation-delay: 195ms; }
+  .streak-days > *:nth-child(5) { animation-delay: 240ms; }
+  .streak-days > *:nth-child(6) { animation-delay: 285ms; }
+  .streak-days > *:nth-child(7) { animation-delay: 330ms; }
+
+  /* A ruled heading draws itself in from the left. */
+  .section-rule { display: flex; align-items: center; gap: 10px; }
+  .section-rule::after {
+    content: ''; flex: 1; height: 1px; background: rgb(var(--c-line));
+    transform-origin: left; animation: ruleIn var(--t-slow) var(--ease) both; animation-delay: 90ms;
+  }
+
+  /* Anything tappable gives a little under the finger. */
+  .app-viewport button:not(.grad-btn):not(.nav-btn):active,
+  .app-viewport [data-action]:active { transform: scale(.985); }
+  .app-viewport button, .app-viewport [data-action] { transition: transform var(--t-fast) var(--ease), background var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
 
   /* ------------------------------------------------------------------
-     Progress: baby blue while in flight, sage once a thing is finished.
+     Progress: a filled rule. Ink blue while in flight, green once done.
      ------------------------------------------------------------------ */
   .ring-chart { transform: rotate(-90deg); }
-  .ring-chart circle { transition: stroke-dashoffset .5s ease; }
+  .ring-chart circle { transition: stroke-dashoffset var(--t-slow) var(--ease); }
 
   .app-viewport .rounded-full.overflow-hidden { background: rgb(var(--c-surface2)) !important; }
-  .app-viewport .h-full.bg-accent-500 { background: rgb(var(--c-accent-500)) !important; border-radius: 999px; }
-  .app-viewport .h-full.bg-good { background: rgb(var(--c-good)) !important; border-radius: 999px; }
+  .app-viewport .h-full.bg-accent-500 { background: rgb(var(--c-accent-500)) !important; border-radius: 999px; transition: width var(--t-slow) var(--ease); }
+  .app-viewport .h-full.bg-good { background: rgb(var(--c-good)) !important; border-radius: 999px; transition: width var(--t-slow) var(--ease); }
 
   progress-track { display:block; }
 
-  .nav-btn { position: relative; transition: color .15s ease; }
+  /* The nav marks the current tab with a rule above it, drawn in. */
+  .nav-btn { position: relative; transition: color var(--t-fast) var(--ease); }
   .nav-btn::after {
-    content: ''; position: absolute; top: -2px; left: 50%; width: 4px; height: 4px; border-radius: 999px;
-    background: rgb(var(--c-accent-500)); opacity: 0; transform: translate(-50%, 2px) scale(.5);
-    transition: opacity .15s ease, transform .15s ease;
+    content: ''; position: absolute; top: -9px; left: 12%; right: 12%; height: 2px;
+    background: rgb(var(--c-ink)); transform: scaleX(0); transform-origin: center;
+    transition: transform var(--t-mid) var(--ease);
   }
-  .nav-btn.text-ink::after { opacity: 1; transform: translate(-50%, 0) scale(1); }
-
-  /* Section headings are plain in the reference  -  no rule, no diamond. */
-  .section-rule { display: flex; align-items: center; gap: 8px; }
+  .nav-btn.text-ink::after { transform: scaleX(1); }
+  .nav-btn svg { transition: transform var(--t-mid) var(--ease); }
+  .nav-btn.text-ink svg { transform: translateY(-1px); }
+  .nav-btn:active svg { transform: scale(.92); }
 
   /* Streak pill: the flame only lights once today's goal is in, so the header
      says at a glance whether the day is still outstanding. */
-  .streak-pill .streak-flame { color: rgb(var(--c-ink3)); transition: color .2s ease, background .2s ease; }
-  .streak-pill.met .streak-flame { color: rgb(var(--c-peach-700)); background: rgb(var(--c-peach-100)) !important; }
+  .streak-pill .streak-flame { color: rgb(var(--c-ink3)); transition: color var(--t-mid) var(--ease), background var(--t-mid) var(--ease); }
+  .streak-pill.met .streak-flame { color: rgb(var(--c-peach-700)); background: rgb(var(--c-peach-100)) !important; animation: popIn var(--t-mid) var(--ease); }
   .streak-pill.met { background: rgb(var(--c-peach-100)) !important; }
 
-  /* Pastel subject tiles: soft square, generous radius, no border. */
-  .subject-chip { border-radius: 14px; }
+  /* Subject tiles: a squared chip, same corner as everything else. */
+  .subject-chip { border-radius: var(--r-md); }
 
   /* Vertical numbered step tracker (assignment problem list) */
   .stepper { position: relative; }
-  .stepper-line { position: absolute; left: 17px; top: 18px; bottom: 18px; width: 1px; background: rgb(var(--c-linesoft)); }
+  .stepper-line { position: absolute; left: 17px; top: 18px; bottom: 18px; width: 1px; background: rgb(var(--c-line)); }
   .stepper-node {
     width: 34px; height: 34px; border-radius: 999px; display: flex; align-items: center; justify-content: center;
-    font-size: 12px; font-weight: 700; shrink: 0; position: relative; z-index: 1; background: rgb(var(--c-bg));
+    font-size: 12px; font-weight: 600; shrink: 0; position: relative; z-index: 1; background: rgb(var(--c-bg));
+    font-family: 'IBM Plex Mono', ui-monospace, monospace;
+    transition: background var(--t-mid) var(--ease), color var(--t-mid) var(--ease), border-color var(--t-mid) var(--ease);
   }
   .stepper-node.done { background: rgb(var(--c-accent-500)); color: rgb(var(--c-on-accent)); }
   .stepper-node.current { background: transparent; color: rgb(var(--c-on-accent)); }
   .stepper-node.current .ring2 { position:absolute; inset:0; border-radius:999px; background: rgb(var(--c-accent-500)); }
-  .stepper-node.upcoming { border: 1.5px solid rgb(var(--c-line)); color: rgb(var(--c-ink3)); }
+  .stepper-node.upcoming { border: 1px solid rgb(var(--c-line)); color: rgb(var(--c-ink3)); }
 
   @keyframes confettiPop {
     0% { transform: translate(0,0) rotate(0deg); opacity:1; }
@@ -546,6 +642,27 @@
   textarea:focus, input:focus { outline: none; }
   ::placeholder { color: rgb(var(--c-ink3)); }
   select, input, textarea { color: rgb(var(--c-ink)); }
+
+  /* A visible focus ring, since the squared buttons no longer have a glow to
+     fall back on and keyboard users need to see where they are. */
+  .app-viewport :focus-visible { outline: 2px solid rgb(var(--c-accent-500)); outline-offset: 2px; }
+
+  /* ------------------------------------------------------------------
+     Everything above that moves is a reaction, not decoration, so all of
+     it comes off in one place for anyone who asks for less motion. Each
+     animation is zeroed rather than removed, so elements that start at
+     opacity 0 still end up visible.
+     ------------------------------------------------------------------ */
+  @media (prefers-reduced-motion: reduce) {
+    .app-viewport *, .app-viewport *::before, .app-viewport *::after,
+    .stage-item, .enter, .pop {
+      animation-duration: 1ms !important;
+      animation-delay: 0ms !important;
+      transition-duration: 1ms !important;
+    }
+    .app-viewport button:active, .app-viewport [data-action]:active,
+    .grad-btn:active, .option-btn:active, .nav-btn:active svg { transform: none !important; }
+  }
 </style>
 
 <div class="stage">
@@ -779,11 +896,16 @@ function burstConfetti() {
 
 function toast(msg) {
   const el = document.createElement('div');
-  el.className = 'pop';
-  el.style.cssText = 'position:absolute;left:50%;bottom:86px;transform:translateX(-50%);background:rgb(var(--c-ink));color:rgb(var(--c-bg));font-family:Inter,sans-serif;font-size:12px;font-weight:600;padding:8px 14px;border-radius:999px;z-index:250;box-shadow:0 10px 26px -10px rgba(47,47,47,.5);white-space:nowrap;';
+  el.style.cssText = 'position:absolute;left:50%;bottom:86px;background:rgb(var(--c-ink));color:rgb(var(--c-bg));' +
+    'font-family:\'IBM Plex Mono\',ui-monospace,monospace;font-size:10px;font-weight:500;letter-spacing:.1em;' +
+    'text-transform:uppercase;padding:9px 15px;border-radius:var(--r-sm);z-index:250;white-space:nowrap;' +
+    'animation:toastIn var(--t-mid) var(--ease) both;';
   el.textContent = msg;
   document.getElementById('app-viewport').appendChild(el);
-  setTimeout(() => { el.style.transition = 'opacity .3s'; el.style.opacity = '0'; setTimeout(() => el.remove(), 300); }, 1500);
+  setTimeout(() => {
+    el.style.animation = 'toastOut var(--t-mid) var(--ease) both';
+    setTimeout(() => el.remove(), 280);
+  }, 1600);
 }
 
 // Light haptic feedback (Android Chrome supports navigator.vibrate; iOS Safari never has, so this
@@ -4761,13 +4883,13 @@ function recordStudyCard() {
 
 // Seven dots, one per day, so the streak is something you can see a gap in.
 function streakWeekHTML() {
-  return `<div class="flex items-center justify-between gap-1">
+  return `<div class="streak-days flex items-center justify-between gap-1">
     ${streakWeek().map(d => `
       <div class="flex flex-col items-center gap-1 flex-1">
         <div class="w-7 h-7 rounded-full flex items-center justify-center text-[10px] font-bold ${
-          d.met ? 'text-ink' : 'text-ink3'
+          d.met ? '' : 'text-ink3'
         }" style="${d.met
-          ? 'background:rgb(var(--c-accent-500))'
+          ? 'background:rgb(var(--c-accent-500));color:rgb(var(--c-on-accent))'
           : d.isToday
             ? 'background:transparent;border:1.5px dashed rgb(var(--c-accent-600))'
             : 'background:transparent;border:1.5px solid rgb(var(--c-line))'}">
@@ -5034,8 +5156,28 @@ function render() {
   else if (tab === 'work') main.innerHTML = renderWorkTab();
   else if (tab === 'study') main.innerHTML = renderStudyTab();
   else if (tab === 'calendar') main.innerHTML = renderCalendarTab();
+  stageIn(main);
   bindDynamicHandlers();
   saveState();
+}
+
+// A screen arrives a block at a time rather than all at once. The CSS holds
+// the animation; this only marks the blocks and numbers them so each starts a
+// beat later. Capped, because past the fold the delay is a wait for nothing.
+// Every tab renders its content inside one padded wrapper, so the blocks worth
+// staggering are a level or two down  -  walk past any lone child to find them.
+function stageIn(el) {
+  if (!el) return;
+  el.scrollTop = 0;
+  let host = el;
+  for (let depth = 0; depth < 2 && host.children.length === 1; depth++) host = host.children[0];
+  if (host.children.length < 2) host = el;
+  let i = 0;
+  for (const child of host.children) {
+    child.classList.add('stage-item');
+    child.style.setProperty('--i', String(Math.min(i, 7)));
+    i++;
+  }
 }
 
 /* ============================== SHARED: STEP CARD ============================== */
