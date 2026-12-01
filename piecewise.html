@@ -4341,7 +4341,7 @@ function freshState() {
   ui: { tab: 'study', workView: 'list', workAssignmentId: null, workPlayer: null,
         studyDeckId: null, studyCardIndex: 0, studySession: null, studyQueue: null, studyMeta: null,
         studyResults: [], studyEnded: false, studyRun: 0, versus: null,
-        versusView: 'versus', versusExam: null, versusRecord: null, ranksRows: null,
+        versusView: 'versus', versusExam: null, versusRecord: null, ranksRows: null, event: null,
         draftText: '', draftAnswers: {}, pendingUpload: null, feedFocusKey: null, feedScope: 'mix', feedSkipped: [], confirmDeleteId: null, confirmClearData: false,
         librarySearch: '', librarySubject: 'All', libraryHideDone: false }
   };
@@ -5204,6 +5204,8 @@ function enterApp() {
   applyTheme();
   startUsageSession();
   switchTab(state.ui.tab === 'upload' ? 'work' : (state.ui.tab || 'study'));
+  // Any running event, so the Versus lobby can mention it without being opened.
+  if (cloudOn()) loadEvent().then(ev => { if (ev && state.ui.tab === 'versus') render(); });
   maybePromptUsageShare();
 }
 function topFeatures(n) {
@@ -6961,6 +6963,76 @@ function renderStudyTab() {
   return renderExamGrid();
 }
 
+/* Limited-time events: a window with its own board for most questions right.
+   The window, prize and counting all live in the database (public.events and
+   bump_score), so starting the next event is one row in Supabase, no app change.
+   An event stays on screen for two days after it ends so people see who won. */
+const EVENT_SHOW_AFTER_MS = 2 * 86400000;
+async function loadEvent() {
+  if (!(await cloudReady())) return null;
+  try {
+    const ev = ((await cloudCall('/rest/v1/events?select=id,title,prize,starts_at,ends_at&order=ends_at.desc&limit=1')) || [])[0];
+    if (!ev || Date.now() > Date.parse(ev.ends_at) + EVENT_SHOW_AFTER_MS) { state.ui.event = null; return null; }
+    const me = (currentUser() || {}).username || '';
+    const base = `/rest/v1/event_leaderboard?select=place,username,correct,answered&event_id=eq.${encodeURIComponent(ev.id)}`;
+    const [top, mine] = await Promise.all([
+      cloudCall(`${base}&order=place.asc,username.asc&limit=10`),
+      me ? cloudCall(`${base}&username=eq.${encodeURIComponent(me)}`) : Promise.resolve([]),
+    ]);
+    state.ui.event = { ...ev, rows: top || [], me: (mine || [])[0] || null };
+    return state.ui.event;
+  } catch (e) { return null; }
+}
+function eventTimeLeft(ev) {
+  const ms = Date.parse(ev.ends_at) - Date.now();
+  if (ms <= 0) return 'Ended';
+  const d = Math.floor(ms / 86400000), h = Math.floor(ms / 3600000) % 24, m = Math.floor(ms / 60000) % 60;
+  return d > 0 ? `${d}d ${h}h left` : h > 0 ? `${h}h ${m}m left` : `${m}m left`;
+}
+function eventEndLabel(ev) {
+  return new Date(ev.ends_at).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+}
+// One line for the Ranks buttons while an event is running.
+function eventTeaser() {
+  const ev = state.ui.event;
+  if (!ev || Date.parse(ev.ends_at) < Date.now()) return '';
+  return `${ev.prize ? `${ev.prize} for ` : ''}most questions right · ${eventTimeLeft(ev)}`;
+}
+function eventCardHTML() {
+  const ev = state.ui.event;
+  if (!ev) return '';
+  const me = (currentUser() || {}).username || '';
+  const ended = Date.parse(ev.ends_at) < Date.now();
+  const rows = ev.rows.length
+    ? ev.rows.map(r => `
+        <div class="flex items-center gap-3 py-2 border-t border-linesoft ${r.username === me ? 'font-semibold' : ''}">
+          <span class="font-mono text-[12px] text-ink3 w-6 shrink-0 text-right">${r.place}</span>
+          <span class="flex-1 min-w-0 truncate text-[12.5px] text-ink">${escapeHtml(r.username)}${r.username === me ? ' — you' : ''}</span>
+          <span class="font-display text-[15px] text-ink shrink-0">${r.correct}</span>
+        </div>`).join('')
+    : `<p class="text-[11.5px] text-ink2 py-2 border-t border-linesoft">Nobody has scored yet. Answer a question and you're in first place.</p>`;
+  const mine = ev.me && !ev.rows.some(r => r.username === me)
+    ? `<div class="flex items-center gap-3 py-2 border-t border-line font-semibold">
+         <span class="font-mono text-[12px] text-ink3 w-6 shrink-0 text-right">${ev.me.place}</span>
+         <span class="flex-1 min-w-0 truncate text-[12.5px] text-ink">${escapeHtml(me)} — you</span>
+         <span class="font-display text-[15px] text-ink shrink-0">${ev.me.correct}</span>
+       </div>` : '';
+  return `
+    <div class="p-4 rounded-2xl border-2" style="border-color:rgb(var(--c-accent-500));background:rgb(var(--c-accent-50))">
+      <div class="flex items-center gap-2">
+        <span style="color:rgb(var(--c-accent-800))">${icon('flag', 'w-4 h-4')}</span>
+        <span class="uppercase text-[10px] font-bold tracking-wider" style="color:rgb(var(--c-accent-800))">${ended ? 'Event ended' : 'Limited event'}</span>
+        <span class="ml-auto flex items-center gap-1 text-[10.5px] font-semibold text-ink2">${icon('clock', 'w-3.5 h-3.5')} ${eventTimeLeft(ev)}</span>
+      </div>
+      <h3 class="text-[17px] font-display font-semibold text-ink mt-2">${escapeHtml(ev.title)}${ev.prize ? ` · ${escapeHtml(ev.prize)} to #1` : ''}</h3>
+      <p class="text-[11px] text-ink2 mt-1 leading-relaxed">${ended
+        ? 'Final standings below.'
+        : `Every question you get right in any practice counts, until ${escapeHtml(eventEndLabel(ev))}. Ties go to whoever answered fewer questions.`}</p>
+      <div class="mt-3">${rows}${mine}</div>
+    </div>`;
+}
+
+
 // The tab holds both screens behind one toggle, so Ranks is one tap from a
 // match rather than a page you have to go back out of.
 function renderVersusTab() {
@@ -7026,6 +7098,14 @@ function renderVersusPage() {
       Find a match
     </button>
 
+    ${eventTeaser() ? `<button data-action="versus-view" data-view="ranks"
+      class="w-full flex items-center gap-2.5 p-3 rounded-xl text-left"
+      style="border:1px solid rgb(var(--c-accent-500));background:rgb(var(--c-accent-50))">
+      <span style="color:rgb(var(--c-accent-800))">${icon('flag','w-4 h-4')}</span>
+      <span class="flex-1 text-[11.5px] font-semibold" style="color:rgb(var(--c-accent-800))">${escapeHtml(eventTeaser())}</span>
+      ${icon('chevronRight','w-4 h-4 text-ink3 shrink-0')}
+    </button>` : ''}
+
     ${mascotSaysHTML({ right: false, eyebrow: 'How it works',
       body: `You and one other person studying for ${escapeHtml(exam)} get the same five questions. First to five right wins: twenty-five points to the winner, five for turning up. Losing never costs you anything.` })}
   </div>`;
@@ -7063,6 +7143,7 @@ function renderRanksPage() {
         </div>`).join('');
 
   return `<div class="space-y-4">
+    ${eventCardHTML()}
 
     <div class="p-4 rounded-2xl bg-surface border border-line">
       <div class="uppercase text-ink3">The ladder</div>
@@ -7090,7 +7171,7 @@ function renderRanksPage() {
 async function loadRanks() {
   state.ui.ranksRows = null;
   render();
-  const rows = cloudOn() ? await cloudLeaderboard(leaderboardExam) : [];
+  const [rows] = cloudOn() ? await Promise.all([cloudLeaderboard(leaderboardExam), loadEvent()]) : [[]];
   state.ui.ranksRows = rows;
   if (state.ui.tab === 'versus') render();
 }
