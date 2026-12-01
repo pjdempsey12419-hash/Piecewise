@@ -5224,7 +5224,7 @@ function enterApp() {
   startUsageSession();
   switchTab(state.ui.tab === 'upload' ? 'work' : (state.ui.tab || 'study'));
   // Any running event, so the Versus lobby can mention it without being opened.
-  if (cloudOn()) loadEvent().then(ev => { if (ev && state.ui.tab === 'versus') render(); });
+  if (cloudOn()) loadEvent().then(ev => { if (ev) render(); });
   maybePromptUsageShare();
 }
 function topFeatures(n) {
@@ -6980,7 +6980,17 @@ function showGoalOverlay() {
 }
 
 /* ============================== TAB: STUDY ============================== */
+// Opening Study re-reads the event, so the standings on the home screen are
+// current rather than whatever they were when the app launched.
+let eventCheckedAt = 0;
+function refreshEventIfStale() {
+  if (!cloudOn() || Date.now() - eventCheckedAt < 30000) return;
+  eventCheckedAt = Date.now();
+  loadEvent().then(ev => { if (ev && state.ui.tab === 'study') render(); });
+}
+
 function renderStudyTab() {
+  refreshEventIfStale();
   if (state.ui.studyDeckId) return renderStudySession();
   if (state.studyExam) return renderDeckList(state.studyExam);
   return renderExamGrid();
@@ -7007,11 +7017,31 @@ async function loadEvent() {
   } catch (e) { return null; }
 }
 function eventTimeLeft(ev) {
-  const ms = Date.parse(ev.ends_at) - Date.now();
-  if (ms <= 0) return 'Ended';
-  const d = Math.floor(ms / 86400000), h = Math.floor(ms / 3600000) % 24, m = Math.floor(ms / 60000) % 60;
-  return d > 0 ? `${d}d ${h}h left` : h > 0 ? `${h}h ${m}m left` : `${m}m left`;
+  return timeLeftFrom(typeof ev === 'string' ? ev : ev.ends_at);
 }
+function timeLeftFrom(endsAt) {
+  const ms = Date.parse(endsAt) - Date.now();
+  if (ms <= 0) return 'Ended';
+  const d = Math.floor(ms / 86400000), h = Math.floor(ms / 3600000) % 24,
+        m = Math.floor(ms / 60000) % 60, sec = Math.floor(ms / 1000) % 60;
+  if (d > 0) return `${d}d ${h}h left`;
+  if (h > 0) return `${h}h ${m}m left`;
+  // Under an hour the seconds are the point, so they tick.
+  return `${m}m ${String(sec).padStart(2, '0')}s left`;
+}
+
+/* The countdown updates itself rather than waiting for the next render, so a
+   deadline you are watching actually moves. Only the text inside the marked
+   spans changes  -  nothing re-renders, so it cannot interrupt typing or lose
+   a half-answered question. */
+setInterval(() => {
+  const els = document.querySelectorAll('[data-ends]');
+  if (!els.length) return;
+  els.forEach(el => {
+    const t = timeLeftFrom(el.dataset.ends);
+    if (el.textContent !== t) el.textContent = t;
+  });
+}, 1000);
 function eventEndLabel(ev) {
   return new Date(ev.ends_at).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' });
 }
@@ -7019,7 +7049,11 @@ function eventEndLabel(ev) {
 function eventTeaser() {
   const ev = state.ui.event;
   if (!ev || Date.parse(ev.ends_at) < Date.now()) return '';
-  return `${ev.prize ? `${ev.prize} for ` : ''}most questions right · ${eventTimeLeft(ev)}`;
+  return `${eventPrizeLine()} · ${eventTimeLeft(ev)}`;
+}
+function eventPrizeLine() {
+  const ev = state.ui.event;
+  return ev ? `${ev.prize ? `${ev.prize} for ` : ''}most questions right` : '';
 }
 function eventCardHTML() {
   const ev = state.ui.event;
@@ -7045,7 +7079,7 @@ function eventCardHTML() {
       <div class="flex items-center gap-2">
         <span style="color:rgb(var(--c-accent-800))">${icon('flag', 'w-4 h-4')}</span>
         <span class="uppercase text-[10px] font-bold tracking-wider" style="color:rgb(var(--c-accent-800))">${ended ? 'Event ended' : 'Limited event'}</span>
-        <span class="ml-auto flex items-center gap-1 text-[10.5px] font-semibold text-ink2">${icon('clock', 'w-3.5 h-3.5')} ${eventTimeLeft(ev)}</span>
+        <span class="ml-auto flex items-center gap-1 text-[10.5px] font-semibold text-ink2">${icon('clock', 'w-3.5 h-3.5')}<span data-ends="${escapeHtml(ev.ends_at)}">${eventTimeLeft(ev)}</span></span>
       </div>
       <h3 class="text-[17px] font-display font-semibold text-ink mt-2">${escapeHtml(ev.title)}${ev.prize ? ` · ${escapeHtml(ev.prize)} to #1` : ''}</h3>
       <p class="text-[11px] text-ink2 mt-1 leading-relaxed">${ended
@@ -7125,7 +7159,7 @@ function renderVersusPage() {
       class="w-full flex items-center gap-2.5 p-3 rounded-xl text-left"
       style="border:1px solid rgb(var(--c-accent-500));background:rgb(var(--c-accent-50))">
       <span style="color:rgb(var(--c-accent-800))">${icon('flag','w-4 h-4')}</span>
-      <span class="flex-1 text-[11.5px] font-semibold" style="color:rgb(var(--c-accent-800))">${escapeHtml(eventTeaser())}</span>
+      <span class="flex-1 text-[11.5px] font-semibold" style="color:rgb(var(--c-accent-800))">${escapeHtml(eventPrizeLine())} &middot; <span data-ends="${escapeHtml(state.ui.event.ends_at)}">${eventTimeLeft(state.ui.event)}</span></span>
       ${icon('chevronRight','w-4 h-4 text-ink3 shrink-0')}
     </button>` : ''}
 
@@ -7578,6 +7612,7 @@ function renderExamGrid() {
   }).join('');
   return `<div class="p-4 space-y-4">
     ${greetingHTML()}
+    ${eventCardHTML()}
     ${dailyGoalCardHTML()}
     ${dueTodayCardHTML(null)}
     ${sectionRuleHTML('Test prep', 'Pick the exam you are studying for. We’ll remember it.')}
@@ -7650,6 +7685,7 @@ function renderDeckList(examKey) {
   const exam = EXAMS.find(e => e.key === examKey);
   return `<div class="p-4 space-y-4">
     ${greetingHTML()}
+    ${eventCardHTML()}
     ${dailyGoalCardHTML()}
     ${dueTodayCardHTML(examKey)}
     <div class="flex items-end justify-between gap-3">
