@@ -8897,6 +8897,27 @@ if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('service-worker.js').catch(() => {});
   });
+  /* The shell is served cache-first, so a new build installs in the background
+     and only shows up on the NEXT launch  -  which during a promotion means
+     everybody is a version behind while they are looking at it. The new worker
+     calls skipWaiting and claims the page, which fires controllerchange; when
+     that happens the page reloads itself once, so a fix lands on this open
+     rather than the one after.
+
+     Guarded, because without the flag a worker claiming an already-claimed
+     page can reload in a loop. The first load of a fresh install has no
+     controller at all and must not reload: there is nothing to update to. */
+  // Taken before registering: a page that was already controlled is being
+  // UPDATED, and should reload. A page with no controller yet is a first
+  // install being claimed for the first time  -  there is nothing newer to
+  // show it, so reloading would only cost it a flicker.
+  const wasControlled = !!navigator.serviceWorker.controller;
+  let swReloading = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (swReloading || !wasControlled) return;
+    swReloading = true;
+    location.reload();
+  });
 }
 </script>
 
