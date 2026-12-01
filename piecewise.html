@@ -4521,6 +4521,14 @@ function cloudSignOut() {
 /* Scores. Sent as a delta through bump_score so two devices answering at once
    cannot overwrite each other, and failures are swallowed: a board that did
    not update is never a reason to interrupt somebody mid-question. */
+let bumpReadyAt = 0;
+function queueBump(exam, correct, answered, run) {
+  if (!cloudOn()) return;
+  const wait = Math.max(0, bumpReadyAt - Date.now());
+  bumpReadyAt = Math.max(Date.now(), bumpReadyAt) + 820;
+  setTimeout(() => cloudBumpScore(exam, correct, answered, run), wait);
+}
+
 async function cloudBumpScore(exam, correct, answered, run) {
   if (!(await cloudReady())) return;
   try {
@@ -4535,9 +4543,20 @@ async function cloudLeaderboard(exam) {
   if (!(await cloudReady())) return [];
   const all = !exam || exam === 'all';
   const q = all ? '' : `&exam=eq.${encodeURIComponent(exam)}`;
+  const sel = 'username,exam,correct,answered,best_run,rank_points,rank,accuracy';
+  const me = (currentUser() || {}).username || '';
   let rows;
   try {
-    rows = await cloudCall(`/rest/v1/leaderboard?select=username,exam,correct,answered,best_run,rank_points,rank,accuracy&order=correct.desc&limit=200${q}`) || [];
+    // The top of the board, plus your own rows fetched by name. Without the
+    // second call anyone below the cut simply would not appear on their own
+    // board, which reads as "my answers did not count" rather than "I am 212th".
+    const [top, mine] = await Promise.all([
+      cloudCall(`/rest/v1/leaderboard?select=${sel}&order=correct.desc&limit=200${q}`),
+      me ? cloudCall(`/rest/v1/leaderboard?select=${sel}&username=eq.${encodeURIComponent(me)}${q}`) : Promise.resolve([]),
+    ]);
+    rows = top || [];
+    const seen = new Set(rows.map(r => r.username + '|' + r.exam));
+    for (const r of (mine || [])) if (!seen.has(r.username + '|' + r.exam)) rows.push(r);
   } catch (e) { return []; }
   if (!all) return rows.slice(0, 50);
   // The view holds one row per person PER EXAM, so an un-filtered board listed
@@ -6829,6 +6848,9 @@ function completeHomeworkStep(assId, probId, stepId, selectedIndex) {
   const ass = getAssignment(assId), p = getProblem(ass, probId), s = getStep(p, stepId);
   s.completed = true; s.completedAt = todayStr(); if (selectedIndex !== undefined) s.selectedIndex = selectedIndex;
   markActivity(); saveState();
+  // Homework is the app's other half. Leaving it out would mean a student can
+  // work through twenty of their own questions and watch the board not move.
+  queueBump(state.studyExam || 'SAT', s.selfGrade === 'incorrect' ? 0 : 1, 1, 0);
   if (s.selfGrade !== 'incorrect') burstConfetti();
   if (isProblemComplete(p)) { showProblemCompleteOverlay(ass, p); return { problemComplete: true }; }
   return { problemComplete: false };
@@ -6889,9 +6911,7 @@ function completeStudyCard(deckId, skillId, selectedIndex, cardId) {
   const correct = (live || fallback)?.correctIndex === selectedIndex;
   // Fire and forget: the board updating is never worth a pause mid-question,
   // and with no server configured this does nothing at all.
-  if (cloudOn()) {
-    cloudBumpScore(getDeck(deckId)?.exam || 'SAT', correct ? 1 : 0, 1, state.ui.studyRun || 0);
-  }
+  queueBump(getDeck(deckId)?.exam || 'SAT', correct ? 1 : 0, 1, state.ui.studyRun || 0);
   // Keep the running history, not just the last answer: the mix needs to know how
   // often a skill has been missed and whether it has since been shored up.
   // Progress keys on the SKILL, not the instance: "still shaky on systems of
@@ -6926,6 +6946,9 @@ function completeFreeStudyCard(deckId, skillId, text) {
     interval, dueAt: dateKey(interval),
   };
   recordSessionResult(deckId, skillId, true, false);
+  // Counted as answered but never as correct: nothing checks what was typed,
+  // and a board with a prize on it should not reward typing anything at all.
+  queueBump(getDeck(deckId)?.exam || 'SAT', 0, 1, 0);
   const hitGoal = recordStudyCard();
   markActivity(); saveState();
   if (hitGoal) showGoalOverlay(); else burstConfetti();
@@ -8060,6 +8083,9 @@ async function versusAnswer(idx) {
   if (right) { v.mine++; haptic(14); } else { haptic([10, 40, 10]); }
   renderVersus();
   if (right) { cloudRpc('report_progress', { p_challenge: v.id, p_correct: v.mine }).then(versusPoll).catch(() => {}); }
+  // A question answered in a race is still a question answered: it counts on
+  // the board and in any running event, the same as practice does.
+  queueBump(v.exam, right ? 1 : 0, 1, 0);
   setTimeout(() => {
     v.locked = false; v.picked = null; v.i++;
     if (v.mine < (v.target || VERSUS_TARGET) && v.i >= v.cards.length) v.i = 0;   // never run dry mid-race
