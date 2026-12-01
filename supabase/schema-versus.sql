@@ -16,6 +16,24 @@
 -- own  -  so "I won" is not a claim the client gets to make.
 
 
+-- ============================================================ first, a check
+--
+-- If this file is run in a project where schema-compete.sql has not been run,
+-- the first ALTER fails with "relation public.challenges does not exist",
+-- which reads like a bug in this file rather than what it actually is: either
+-- the wrong project is selected, or the earlier file has not been run here.
+
+do $$
+begin
+  if to_regclass('public.challenges') is null then
+    raise exception using
+      message = 'public.challenges is missing, so this is the wrong place to run this file.',
+      hint    = 'Either schema-compete.sql has not been run in this project, or the project picker is on a different project than the one the app points at. Run: select current_database(), current_setting(''request.jwt.claim.iss'', true);  and check the ref in the dashboard URL matches the url in CLOUD at the top of piecewise.html.';
+  end if;
+end
+$$;
+
+
 -- ============================================================ columns
 
 alter table public.challenges add column if not exists host_correct  integer not null default 0;
